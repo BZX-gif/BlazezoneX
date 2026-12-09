@@ -195,7 +195,7 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool}={}){
 function configuredApp(){
  const onVercel=process.env.VERCEL==='1';
  const origin=process.env.APP_ORIGIN||'';
- const pool=process.env.DATABASE_URL?deploymentPool(process.env.DATABASE_URL):undefined;
+ const pool=process.env.DATABASE_URL?deploymentPool(process.env.DATABASE_URL,process.env.DATABASE_CA_CERT):undefined;
  if(pool&&onVercel&&(!origin.startsWith('https://')||new URL(origin).origin!==origin))throw new Error('Set APP_ORIGIN to the exact deployment HTTPS origin.');
  return createApp(onVercel?':memory:':(process.env.DB_PATH||'blazezonex.sqlite'),origin,{pool,readOnly:onVercel&&!pool});
 }
