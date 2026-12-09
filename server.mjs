@@ -24,7 +24,7 @@ const heading=(tag,title,desc)=>`<div class="heading"><small>${tag}</small><h1>$
 const nav=[['/','Home','⌂'],['/tournaments','Tournaments','♜'],['/squads','Squads','♧'],['/rankings','Rankings','▥'],['/community','Community','◈']];
 const logo='<a class="brand" href="/"><i>ϟ</i>BLAZEZONE<b>X</b></a>';
 function layout(path,u,body){return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BlazeZoneX · The Gaming Arena</title><link rel="stylesheet" href="/style.css"><body><header>${logo}<nav aria-label="Main navigation">${nav.map(([href,label,icon])=>`<a class="${path===href?'current':''}" href="${href}"><span>${icon}</span>${label}</a>`).join('')}</nav><div class="account">${u?`<a href="/dashboard">Dashboard</a>${form('/logout','','Sign out','inline')}`:'<a href="/login">Sign in</a><a class="button" href="/signup">Join now ↗</a>'}</div></header><main>${body}</main><footer>${logo}<p>Independent gaming community. Not affiliated with Garena.</p><div>${[['about','About'],['guidelines','Community Guidelines'],['privacy','Privacy Policy'],['terms','Terms of Service'],['contact','Contact / Report an Issue']].map(([p,l])=>`<a href="/info/${p}">${l}</a>`).join('')}</div></footer></body></html>`;}
-export function createApp(file=':memory:', origin=''){
+export function createApp(file=':memory:', origin='', {readOnly=false}={}){
  const db=new DatabaseSync(file);db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;');db.exec(readFileSync(new URL('./schema.sql',import.meta.url),'utf8'));
  const get=(q,...p)=>db.prepare(q).get(...p), all=(q,...p)=>db.prepare(q).all(...p), run=(q,...p)=>db.prepare(q).run(...p);
  const atomic=fn=>{db.exec('BEGIN IMMEDIATE');try{const result=fn();db.exec('COMMIT');return result;}catch(e){db.exec('ROLLBACK');throw e;}};
@@ -40,7 +40,7 @@ export function createApp(file=':memory:', origin=''){
  const rates=new Map();
  const server=createServer(async(req,res)=>{
   let u,path='/';
-  const html=(s,status=200)=>{res.writeHead(status,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});res.end(layout(path,u,s));};
+  const html=(s,status=200)=>{res.writeHead(status,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});res.end(layout(path,u,(readOnly?'<p class="notice">Read-only preview: accounts and registrations are unavailable on this deployment.</p>':'')+s));};
   const go=(url,cookie)=>{res.writeHead(303,{Location:url,...(cookie?{'Set-Cookie':cookie}:{})});res.end();};
   const secure=origin.startsWith('https:')||req.headers['x-forwarded-proto']==='https';
   const cookie=(value,max)=>`bzx=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${max}${secure?'; Secure':''}`;
@@ -52,6 +52,7 @@ export function createApp(file=':memory:', origin=''){
    const token=(req.headers.cookie||'').match(/(?:^|;\s*)bzx=([a-f0-9]{64})(?:;|$)/)?.[1];
    if(token)u=get('SELECT u.id,u.role,u.name,u.handle,u.bio FROM sessions s JOIN users u ON u.id=s.uid WHERE s.id=? AND s.expires>?',hash(token),now());
    if(req.method==='POST'){
+    if(readOnly)fail('This deployment has no persistent database. Account and tournament changes are disabled.',503);
     const expected=origin||`${secure?'https':'http'}://${req.headers.host}`;
     if(req.headers.origin!==expected)fail('Request origin not allowed.',403);
     if(!req.headers['content-type']?.startsWith('application/x-www-form-urlencoded'))fail('Unsupported form type.',415);
@@ -192,3 +193,12 @@ export function createApp(file=':memory:', origin=''){
  return {server,db};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){const {server}=createApp(process.env.DB_PATH||'blazezonex.sqlite',process.env.APP_ORIGIN||'');server.listen(Number(process.env.PORT||3000),'0.0.0.0',()=>console.log('BlazeZoneX ready'));}
+
+// Vercel invokes the default HTTP handler; it does not run the CLI entrypoint.
+// Never accept writes into a disposable serverless SQLite database.
+let deploymentServer;
+export default function handler(req,res){
+ const onVercel=process.env.VERCEL==='1';
+ deploymentServer??=createApp(onVercel?':memory:':(process.env.DB_PATH||'blazezonex.sqlite'),process.env.APP_ORIGIN||'',{readOnly:onVercel}).server;
+ deploymentServer.emit('request',req,res);
+}
