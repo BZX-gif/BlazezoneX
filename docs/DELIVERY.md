@@ -58,3 +58,7 @@ The MVP costs ₹0 on existing hardware and in the development preview. No hoste
 4. Add team entrants, squad rankings, notifications, admin health tools and curated content based on pilot feedback.
 
 This is a testable single-host MVP, not a production-ready release.
+
+### Vercel preview
+
+Use Node.js 22.x or newer. The default export in `server.mjs` is the request handler Vercel invokes. On Vercel it serves a clearly labeled read-only preview using an empty in-memory SQLite database; write requests return HTTP 503. This avoids both opening SQLite on the read-only deployment filesystem and silently losing user data. Redeploy after updating the configured deployment branch. To use accounts and tournaments on Vercel, replace SQLite with a persistent hosted database; changing `DB_PATH` does not enable writes on Vercel.
