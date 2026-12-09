@@ -1,10 +1,21 @@
 import {AsyncLocalStorage} from 'node:async_hooks';
+import {X509Certificate} from 'node:crypto';
 import pg from 'pg';
 
-export function deploymentPool(connectionString){
+export function databaseTlsOptions(certificate){
+ if(certificate===undefined)return {rejectUnauthorized:true};
+ const pem=certificate.trim().replace(/\\n/g,'\n');
+ const certs=pem.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g)||[];
+ try{
+  if(!certs.length||pem.replace(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g,'').trim()||certs.some(cert=>!new X509Certificate(cert).ca))throw new Error();
+ }catch{throw new Error('DATABASE_CA_CERT must contain a PEM-encoded database CA certificate or CA bundle.');}
+ return {rejectUnauthorized:true,ca:certs};
+}
+
+export function deploymentPool(connectionString,certificate){
  const url=new URL(connectionString);
  if([...url.searchParams.keys()].some(k=>/^ssl/i.test(k))) throw new Error('Remove ssl options from DATABASE_URL; TLS is enforced by the app.');
- const pool=new pg.Pool({connectionString,ssl:{rejectUnauthorized:true},max:3,connectionTimeoutMillis:5000,idleTimeoutMillis:10000,allowExitOnIdle:true,
+ const pool=new pg.Pool({connectionString,ssl:databaseTlsOptions(certificate),max:3,connectionTimeoutMillis:5000,idleTimeoutMillis:10000,allowExitOnIdle:true,
   types:{getTypeParser(oid,format){return oid===20&&format!=='binary'?Number:pg.types.getTypeParser(oid,format);}}});
  pool.on('error',error=>console.error('Idle database connection error:',error.code||error.name));
  return pool;

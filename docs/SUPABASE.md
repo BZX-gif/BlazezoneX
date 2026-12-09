@@ -15,3 +15,9 @@ BlazeZoneX can use a private Supabase Postgres schema without exposing it throug
 4. Deploy the branch containing this adapter (or merge it into your production branch and redeploy) using Node.js 22.x or newer. Test signup, tournament creation and registration; verify the data survives a redeploy. Without `DATABASE_URL`, Vercel intentionally remains read-only.
 
 The app still uses its own salted-password authentication and sessions, not Supabase Auth; password resets and email verification aren't included. The private schema's RLS blocks public roles and permits the dedicated server role. Per-player and organizer authorization remains in the app. A transaction-scoped advisory lock serializes quota and capacity check-and-write workflows across instances; rate limiting is still instance-local, so add edge controls before public signup. This setup starts with an empty Postgres database and does not copy any existing SQLite data.
+
+## Fixing `SELF_SIGNED_CERT_IN_CHAIN`
+
+If Postgres reports `SELF_SIGNED_CERT_IN_CHAIN`, download the official **SSL certificate** from your Supabase project's **Database settings → SSL Configuration**. Use the CA certificate for the exact endpoint in `DATABASE_URL`; confirm your hostname against **Connect → Transaction pooler**. Do not copy a certificate presented by an unverified connection.
+
+In Vercel, add `DATABASE_CA_CERT` as a **Production Config** variable and paste the entire CA PEM, including the `BEGIN CERTIFICATE` and `END CERTIFICATE` lines. Multiline PEM and literal `\n` line breaks are both supported. This option applies only to the app's database connection and replaces the default CA list for that connection; certificate and hostname validation remain enabled. It does not change `DATABASE_URL`. Deploy the new code after saving the variable, and verify the home page and signup. Do not set `NODE_TLS_REJECT_UNAUTHORIZED=0`.
