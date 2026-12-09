@@ -1,1 +1,1 @@
-{"name":"blazezonex","private":true,"type":"module","scripts":{"start":"node server.mjs","test":"node --test","lint":"node --check server.mjs"},"engines":{"node":">=22.13"}}
+{"name":"blazezonex","private":true,"type":"module","scripts":{"start":"node server.mjs","test":"node --test","lint":"node --check server.mjs"},"engines":{"node":">=22.13"},"dependencies":{"pg":"^8.23.1"},"devDependencies":{"@electric-sql/pglite":"^0.6.3"}}

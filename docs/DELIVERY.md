@@ -2,7 +2,7 @@
 
 ## Architecture and data
 
-The starting checkout contained only a README. The MVP uses Node's HTTP server, server-rendered HTML, a responsive stylesheet, a local hero image, and SQLite in WAL mode. `schema.sql` initializes an empty database. SQLite needs no credentials or network service and is the implemented backend, not a mock. The environment did not supply a configured PostgreSQL/Supabase instance. There are no Supabase migrations or RLS policies; configuring Supabase alone will not connect this build.
+The starting checkout contained only a README. The MVP uses Node's HTTP server, server-rendered HTML, a responsive stylesheet, a local hero image, and SQLite in WAL mode by default (or PostgreSQL when `DATABASE_URL` is configured). `schema.sql` initializes an empty database. SQLite needs no credentials or network service and is the implemented backend, not a mock. For current PostgreSQL deployment instructions, see [Supabase deployment](SUPABASE.md).
 
 | Tables | Purpose |
 | --- | --- |
@@ -41,7 +41,7 @@ Passwords use salted scrypt. Random session tokens are hashed at rest, expire af
 - `CROWNREIGN_VIDEO_ID` can be set to an actual 11-character YouTube video ID. It is not a credential.
 - To bootstrap staff, create an account and use a trusted SQLite admin session on the private host to change its role to `moderator` or `admin` by its unique handle. Do not make role assignment a public endpoint.
 
-The MVP costs ₹0 on existing hardware and in the development preview. No hosted service is provisioned. Many free hosting plans use ephemeral disks or sleep; verify persistence, backup allowances, bandwidth and terms before picking one. SQLite assumes a single writable host; multiple app replicas need a shared transactional database and shared rate limits. Storage, backups, bandwidth, and email delivery may eventually cost money. No capacity or uptime claims have been measured.
+The MVP costs ₹0 on existing hardware and in the development preview. A Supabase schema has been provisioned; Vercel must still be configured to connect. Many free hosting plans use ephemeral disks or sleep; verify persistence, backup allowances, bandwidth and terms before picking one. SQLite assumes a single writable host; multiple app replicas need a shared transactional database and shared rate limits. Storage, backups, bandwidth, and email delivery may eventually cost money. No capacity or uptime claims have been measured.
 
 ## Tests actually run
 
@@ -52,7 +52,7 @@ The MVP costs ₹0 on existing hardware and in the development preview. No hoste
 
 ## Before a public launch
 
-1. Migrate to Supabase Auth and Postgres (or explicitly approve SQLite for a private pilot). Implement email verification/reset, migration scripts, deny-by-default RLS, and transactional enrollment RPCs; test with real anonymous, player, organizer, moderator and admin sessions. Supabase setup will require a project URL, public client key and securely stored server-side deployment credentials as appropriate; none are required or used by this MVP.
+1. Configure and smoke-test the PostgreSQL deployment. Migrate to Supabase Auth if provider-managed verification and recovery are required; those flows are not implemented. The current private schema grants access only to the dedicated app role, and per-player permissions remain server-enforced.
 2. Add safeguarded seven-day retention with dry-run, per-record deletion audit, dispute/legal holds, and preserved aggregate rankings. The current build does not delete tournament history.
 3. Run browser tests at 320/375/430px, tablet, 1366px and 1920px; add accessibility, proxy, backup/restore, and load tests. Review security and operator policy before opening signup publicly.
 4. Add team entrants, squad rankings, notifications, admin health tools and curated content based on pilot feedback.
@@ -61,4 +61,4 @@ This is a testable single-host MVP, not a production-ready release.
 
 ### Vercel preview
 
-Use Node.js 22.x or newer. The default export in `server.mjs` is the request handler Vercel invokes. On Vercel it serves a clearly labeled read-only preview using an empty in-memory SQLite database; write requests return HTTP 503. This avoids both opening SQLite on the read-only deployment filesystem and silently losing user data. Redeploy after updating the configured deployment branch. To use accounts and tournaments on Vercel, replace SQLite with a persistent hosted database; changing `DB_PATH` does not enable writes on Vercel.
+Use Node.js 22.x or newer. The default export in `server.mjs` is the request handler Vercel invokes. On Vercel it serves a clearly labeled read-only preview using an empty in-memory SQLite database; write requests return HTTP 503. This avoids both opening SQLite on the read-only deployment filesystem and silently losing user data. Redeploy after updating the configured deployment branch. This fallback applies when `DATABASE_URL` is not set. To enable accounts and tournaments on Vercel, follow [Supabase deployment](SUPABASE.md); changing `DB_PATH` does not enable writes on Vercel.
