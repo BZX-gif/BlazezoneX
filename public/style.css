@@ -1257,3 +1257,61 @@ main>.page-jumbo+*{margin-top:26px}
   .code-strip{padding:15px 16px}
   .code-value b{font-size:1.35rem;letter-spacing:.22em}
 }
+
+/* ---------- Bigger, bolder imagery ---------- */
+.page-jumbo{
+  min-height:clamp(340px,44vw,540px);
+  display:flex;align-items:flex-end;
+  background:
+    linear-gradient(180deg,rgba(5,6,8,.28) 0%,rgba(5,6,8,.12) 38%,rgba(5,6,8,.55) 72%,rgba(5,6,8,.94) 100%),
+    var(--jumbo) center 42%/cover no-repeat,
+    #0a0c0e;
+}
+.page-jumbo-inner{padding:64px 52px 46px;max-width:860px}
+.hero{
+  min-height:clamp(520px,70vh,720px);
+  display:flex;align-items:center;
+}
+.hero-inner{width:100%;padding:84px 60px 56px}
+
+/* ---------- Creator profile fields & links ---------- */
+.role-fields{
+  display:grid;gap:15px;
+  padding:17px;
+  border:1px dashed var(--lime-line);
+  border-radius:12px;
+  background:rgba(201,255,61,.05);
+}
+.role-fields[hidden]{display:none}
+.creator-links{display:flex;gap:9px;flex-wrap:wrap;margin-top:12px}
+.creator-links .btn-sm{font-family:var(--sans);letter-spacing:.01em;text-transform:none;font-size:.82rem}
+.uid-chip{
+  display:inline-flex;align-items:center;
+  font-family:var(--mono);font-size:.72rem;font-weight:750;
+  letter-spacing:.08em;color:var(--lime);
+  background:var(--lime-soft);border:1px solid var(--lime-line);
+  border-radius:999px;padding:4px 11px;
+}
+
+/* ---------- Free-agent recruiter cards ---------- */
+.agent-info{display:flex;gap:9px;flex-wrap:wrap;align-items:center}
+.ig-link{font-family:var(--mono);font-size:.8rem;font-weight:700;color:var(--text-2)}
+.ig-link:hover{color:var(--lime)}
+
+/* ---------- LFT intake dropdown ---------- */
+.lft-form{position:relative}
+.lft-form summary{
+  list-style:none;cursor:pointer;user-select:none;
+}
+.lft-form summary::-webkit-details-marker{display:none}
+.lft-form[open] summary{background:var(--surface-3);color:var(--text)}
+.lft-form .panel.form{
+  position:absolute;right:0;top:calc(100% + 10px);z-index:30;
+  width:min(360px,86vw);
+  box-shadow:var(--shadow-2);
+}
+@media(max-width:720px){
+  .page-jumbo-inner{padding:44px 24px 34px}
+  .hero-inner{padding:56px 24px 40px}
+  .lft-form .panel.form{position:static;width:100%;margin-top:12px}
+}
