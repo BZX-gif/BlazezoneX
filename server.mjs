@@ -5,10 +5,12 @@ import {randomUUID,randomBytes,scrypt,timingSafeEqual,createHash} from 'node:cry
 import {promisify} from 'node:util';
 import {readFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
+import {gzipSync,brotliCompressSync,constants as zlibConstants} from 'node:zlib';
 const derive=promisify(scrypt), now=Date.now, id=randomUUID;
 const esc=(s='')=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const hash=s=>createHash('sha256').update(s).digest('hex');
-const date=n=>new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'}).format(n)+' IST';
+const dtf=new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'});
+const date=n=>dtf.format(n)+' IST';
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
 const text=(f,k,max,min=1)=>{const v=(f.get(k)||'').trim();if(v.length<min||v.length>max)fail(`Check ${k}: expected ${min}–${max} characters.`);return v;};
 const num=(f,k,min,max)=>{const v=Number(text(f,k,10));if(!Number.isInteger(v)||v<min||v>max)fail(`Check ${k}: expected ${min}–${max}.`);return v;};
@@ -47,18 +49,59 @@ const form=(action,body,label,cls='panel form')=>{const inline=cls.split(' ').in
 const empty=(title,body,icon='home')=>`<div class="empty"><span class="empty-icon">${ic(icon)}</span><h3>${title}</h3><p>${body}</p></div>`;
 const heading=(tag,title,desc)=>`<div class="heading"><p class="eyebrow">${tag}</p><h1>${title}</h1>${desc?`<p class="lede">${desc}</p>`:''}</div>`;
 const nav=[['/','Home','home'],['/tournaments','Tournaments','trophy'],['/squads','Squads','users'],['/rankings','Rankings','chart'],['/community','Community','message']];
+const assetFiles={'/style.css':['style.css','text/css; charset=utf-8'],'/arena.jpg':['arena.jpg','image/jpeg'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/favicon.svg':['favicon.svg','image/svg+xml']};
+const assetBodies={},versions={};
+for(const [url,[file,mime]] of Object.entries(assetFiles)){
+ const body=readFileSync(new URL(`./public/${file}`,import.meta.url));
+ const v=createHash('sha256').update(body).digest('hex').slice(0,10);versions[file]=v;
+ const packable=mime.startsWith('text/')||mime.includes('javascript')||mime.includes('svg');
+ assetBodies[url]={body,mime,v,etag:`W/"${v}"`,gz:packable?gzipSync(body):null,br:packable?brotliCompressSync(body,{params:{[zlibConstants.BROTLI_PARAM_QUALITY]:6}}):null};
+}
+const SCHEMA=readFileSync(new URL('./schema.sql',import.meta.url),'utf8');
+const pickEncoding=(req,payload)=>{
+ if(payload.body.length<1024)return [null,payload.body];
+ const ae=req.headers['accept-encoding']||'';
+ if(ae.includes('br')&&payload.br)return ['br',payload.br];
+ if(ae.includes('gzip'))return ['gzip',payload.gz||gzipSync(payload.body)];
+ return [null,payload.body];
+};
+const pageMeta=path=>{
+ const seg=path.split('/').filter(Boolean)[0]||'home';
+ const map={
+  home:['BlazeZoneX · Free Fire Tournaments, Squads & Rankings','The independent competitive Free Fire arena. Free tournaments with open registration, honest standings, audited results and squad recruitment.'],
+  tournaments:['Tournaments · BlazeZoneX','Browse free Fire tournaments with open registration, live standings and audited results.'],
+  squads:['Squads · BlazeZoneX','Find Free Fire teammates who play the way you do. Squad recruitment on BlazeZoneX.'],
+  rankings:['Rankings · BlazeZoneX','Competitive Free Fire standings: top players and organizers, calculated from completed tournaments.'],
+  community:['Community · BlazeZoneX','Tournament highlights, squad talk and the Free Fire community beyond the match.'],
+  dashboard:['Dashboard · BlazeZoneX','Your personal workspace on BlazeZoneX.'],
+  organizer:['Organizer workspace · BlazeZoneX','Create and manage free Fire tournaments.'],
+  admin:['Moderation · BlazeZoneX','Staff console.'],
+  login:['Sign in · BlazeZoneX','Sign in to manage your tournaments, squads and profile.'],
+  signup:['Create account · BlazeZoneX','Free forever — set up your profile and enter your first tournament in minutes.'],
+  players:['Player profile · BlazeZoneX','Public Free Fire profile on BlazeZoneX.'],
+  info:['Info · BlazeZoneX','Platform information, guidelines and policies.']
+ };
+ return map[seg]||map.home;
+};
 const logo='<a class="brand" href="/"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/></svg></span><span class="brand-text">BLAZEZONE<b>X</b></span></a>';
-function layout(path,u,body){const current=href=>path===href||(href!=='/'&&path.startsWith(href+'/'));return `<!doctype html>
+function layout(path,u,body){const current=href=>path===href||(href!=='/'&&path.startsWith(href+'/'));const [title,desc]=pageMeta(path);return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#070809">
-<meta name="description" content="BlazeZoneX is the independent Free Fire arena: free tournaments, public standings, squads and community.">
-<title>BlazeZoneX · The Gaming Arena</title>
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/style.css">
-<script src="/app.js"></script>
+<meta name="theme-color" content="#07080a">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="${esc(desc)}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="BlazeZoneX">
+<meta property="og:title" content="${esc(title)}">
+<meta property="og:description" content="${esc(desc)}">
+<meta name="twitter:card" content="summary">
+<title>${esc(title)}</title>
+<link rel="icon" href="/favicon.svg?v=${versions['favicon.svg']}" type="image/svg+xml">
+${path==='/'?'<link rel="preload" as="image" href="/arena.jpg" fetchpriority="high">':''}
+<link rel="stylesheet" href="/style.css?v=${versions['style.css']}">
+<script src="/app.js?v=${versions['app.js']}" defer></script>
 </head>
 <body>
 <a class="skip" href="#content">Skip to content</a>
@@ -82,14 +125,14 @@ function layout(path,u,body){const current=href=>path===href||(href!=='/'&&path.
 </body>
 </html>`;}
 export function createApp(file=':memory:', origin='', {readOnly=false,pool}={}){
- const db=pool?null:new DatabaseSync(file);db?.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;');db?.exec(readFileSync(new URL('./schema.sql',import.meta.url),'utf8'));
+ const db=pool?null:new DatabaseSync(file);db?.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;');db?.exec(SCHEMA);
  const {get,all,run,atomic}=makeDatabase(db,pool);
  const audit=(u,action,target)=>run('INSERT INTO audit VALUES(?,?,?,?,?)',id(),u.id,action,target,now());
  const own=(item,u)=>{if(!item)fail('Not found.',404);if(item.owner!==u.id)fail('You do not have permission to manage this item.',403);};
  const open=t=>t.status==='Published'&&now()<t.deadline&&now()<t.starts;
  const tournament=(tid)=>get('SELECT t.*,u.name organizer,u.handle,(SELECT count(*) FROM registrations WHERE tid=t.id) registered FROM tournaments t JOIN users u ON u.id=t.owner WHERE t.id=?',tid);
  const statusClass=s=>s==='Published'?'open':s==='Ongoing'?'live':s==='Cancelled'?'danger':'muted';
- const card=t=>`<article class="card"><div class="card-top"><span class="chip">Free Fire · ${esc(t.mode)}</span><span class="badge ${open(t)?(t.registered<t.capacity?'open':'muted'):statusClass(t.status)}">${open(t)?(t.registered<t.capacity?'Registration open':'Full'):t.status==='Published'?'Registration closed':esc(t.status)}</span></div><h3><a href="/tournaments/${t.id}">${esc(t.title)}</a></h3><p class="card-meta">By ${esc(t.organizer)} · ${date(t.starts)}</p><div class="meter"><div style="width:${100*t.registered/t.capacity}%"></div></div><div class="card-foot"><span>${t.registered} / ${t.capacity} registered</span><span class="slots">${t.capacity-t.registered} slots left</span></div></article>`;
+ const card=t=>`<article class="card"><div class="card-top"><span class="chip">Free Fire · ${esc(t.mode)}</span><span class="badge ${open(t)?(t.registered<t.capacity?'open':'muted'):statusClass(t.status)}">${open(t)?(t.registered<t.capacity?'Registration open':'Full'):t.status==='Published'?'Registration closed':esc(t.status)}</span></div><h3><a href="/tournaments/${t.id}">${esc(t.title)}</a></h3><p class="card-meta">By ${esc(t.organizer)} · ${t.status!=='Completed'&&t.status!=='Cancelled'&&t.starts>now()?`<time data-cd="${t.starts}">${date(t.starts)}</time>`:date(t.starts)}</p><div class="meter"><div style="width:${Math.min(100,Math.round(100*t.registered/t.capacity))}%"></div></div><div class="card-foot"><span>${t.registered} / ${t.capacity} registered</span><span class="slots">${t.capacity-t.registered} slots left</span></div></article>`;
  const list=(where,params=[],offset=0,order='starts,id')=>all(`SELECT t.*,u.name organizer,(SELECT count(*) FROM registrations WHERE tid=t.id) registered FROM tournaments t JOIN users u ON t.owner=u.id WHERE ${where} ORDER BY ${order} LIMIT 12 OFFSET ?`,...params,offset);
  const rank=(type,offset=0)=>type==='organizers'?all("SELECT u.name,u.handle,count(*) score FROM tournaments t JOIN users u ON u.id=t.owner WHERE status='Completed' GROUP BY u.id ORDER BY score DESC,u.handle LIMIT 20 OFFSET ?",offset):all("SELECT u.name,u.handle,sum(r.score) score FROM results r JOIN users u ON u.id=r.uid JOIN matches m ON m.id=r.mid JOIN tournaments t ON t.id=m.tid WHERE t.status='Completed' GROUP BY u.id ORDER BY score DESC,u.handle LIMIT 20 OFFSET ?",offset);
  const tiles=(rows,msg)=>rows.length?`<div class="grid">${rows.map(card).join('')}</div>`:empty('No tournaments yet',msg,'trophy');
@@ -97,15 +140,21 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool}={}){
  const rates=new Map();
  const server=createServer(async(req,res)=>{
   let u,path='/';
-  const html=(s,status=200)=>{res.writeHead(status,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});res.end(layout(path,u,(readOnly?`<p class="notice">${ic('alert')}<span>Read-only preview: accounts and registrations are unavailable on this deployment.</span></p>`:'')+s));};
+  const html=(s,status=200)=>{const [enc,blob]=pickEncoding(req,{body:Buffer.from(layout(path,u,(readOnly?`<p class="notice">${ic('alert')}<span>Read-only preview: accounts and registrations are unavailable on this deployment.</span></p>`:'')+s))});res.writeHead(status,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store','Vary':'Accept-Encoding',...(enc?{'Content-Encoding':enc}:{})});res.end(req.method==='HEAD'?undefined:blob);};
   const go=(url,cookie)=>{res.writeHead(303,{Location:url,...(cookie?{'Set-Cookie':cookie}:{})});res.end();};
   const secure=origin.startsWith('https:')||req.headers['x-forwarded-proto']==='https';
   const cookie=(value,max)=>`bzx=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${max}${secure?'; Secure':''}`;
   res.setHeader('Content-Security-Policy',"default-src 'none'; img-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; base-uri 'none'; form-action 'self'; script-src 'self'; frame-ancestors "+(origin?"'none'":'*'));if(origin.startsWith('https:'))res.setHeader('Strict-Transport-Security','max-age=31536000');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');
   try{
    const url=new URL(req.url,'http://local');path=url.pathname;const [,page,key,sub]=path.split('/');
-   const assets={'/style.css':['style.css','text/css'],'/arena.jpg':['arena.jpg','image/jpeg'],'/app.js':['app.js','text/javascript'],'/favicon.svg':['favicon.svg','image/svg+xml']};
-   if(req.method==='GET'&&Object.hasOwn(assets,path)){const [file,mime]=assets[path];res.writeHead(200,{'Content-Type':mime,'Cache-Control':'public, max-age=86400'});return res.end(readFileSync(new URL(`./public/${file}`,import.meta.url)));}
+   if((req.method==='GET'||req.method==='HEAD')&&Object.hasOwn(assetBodies,path)){
+    const a=assetBodies[path],versioned=url.searchParams.get('v')===a.v;
+    const cache=versioned?'public, max-age=31536000, immutable':'public, max-age=3600';
+    if(req.headers['if-none-match']===a.etag){res.writeHead(304,{'ETag':a.etag,'Cache-Control':cache,'Vary':'Accept-Encoding'});return res.end();}
+    const [enc,blob]=pickEncoding(req,a);
+    res.writeHead(200,{'Content-Type':a.mime,'Cache-Control':cache,'ETag':a.etag,'Vary':'Accept-Encoding',...(enc?{'Content-Encoding':enc}:{})});
+    return res.end(req.method==='HEAD'?undefined:blob);
+   }
    const token=(req.headers.cookie||'').match(/(?:^|;\s*)bzx=([a-f0-9]{64})(?:;|$)/)?.[1];
    if(token)u=await get('SELECT u.id,u.role,u.name,u.handle,u.bio FROM sessions s JOIN users u ON u.id=s.uid WHERE s.id=? AND s.expires>?',hash(token),now());
    if(req.method==='POST'){
@@ -212,8 +261,9 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool}={}){
    const squadRows=(where='TRUE',params=[],off=0)=>all(`SELECT s.*,(SELECT count(*) FROM members WHERE sid=s.id AND status='member') count FROM squads s WHERE ${where} ORDER BY count DESC,s.id LIMIT 12 OFFSET ?`,...params,off);
    const squadCard=s=>`<article class="card"><div class="card-top"><span class="chip">Free Fire · ${esc(s.mode)}</span><span class="badge ${s.recruiting&&s.count<s.capacity?'open':'muted'}">${s.recruiting&&s.count<s.capacity?'Recruiting':'Closed'}</span></div><h3><a href="/squads/${s.id}">${esc(s.name)}</a></h3><p>${esc(s.description)}</p><div class="card-foot"><span>${esc(s.language)}</span><span class="slots">${s.count}/${s.capacity} members</span></div></article>`;
    if(path==='/'){
-    const upcoming=(await list("t.status IN ('Published','Registration Closed') AND starts>?",[now()])).slice(0,3),recent=(await list("t.status='Completed'",[],0,"starts DESC,id")).slice(0,3),squads=(await squadRows()).slice(0,3),leaders=(await rank('players')).slice(0,3),news=await posts(3),organizers=await all("SELECT name,handle FROM users WHERE role='organizer' ORDER BY created DESC,id LIMIT 6");
+    const upcoming=(await list("t.status IN ('Published','Registration Closed') AND starts>?",[now()])).slice(0,3),recent=(await list("t.status='Completed'",[],0,"starts DESC,id")).slice(0,3),squads=(await squadRows()).slice(0,3),leaders=(await rank('players')).slice(0,3),news=await posts(3),organizers=await all("SELECT name,handle FROM users WHERE role='organizer' ORDER BY created DESC,id LIMIT 6"),counts=await get("SELECT (SELECT count(*) FROM users) players,(SELECT count(*) FROM tournaments WHERE status<>'Draft') cups,(SELECT count(*) FROM results) results,(SELECT count(*) FROM squads) squads");
     return show(`<section class="hero"><div class="hero-inner"><p class="eyebrow">The independent Free Fire arena</p><h1>WHERE FREE FIRE<br><em>GETS COMPETITIVE.</em></h1><p class="lede">Free tournaments, honest standings and the squads behind every win — BlazeZoneX is the independent home of competitive Free Fire.</p><div class="actions">${u?'<a class="button" href="/dashboard">Go to dashboard</a><a class="button secondary" href="/tournaments">Explore tournaments</a>':'<a class="button" href="/signup">Create free account</a><a class="button secondary" href="/tournaments">Explore tournaments</a>'}</div><div class="hero-meta"><span>Free Fire</span><span>Open registration</span><span>No entry fee</span><span>India · Season 01</span></div></div></section>
+   <section class="stat-band" aria-label="Platform statistics">${[['players','Registered players'],['cups','Tournaments hosted'],['results','Results recorded'],['squads','Recruiting squads']].map(([k,label])=>`<div class="stat"><b>${counts[k]}</b><span>${label}</span></div>`).join('')}</section>
    <section>
     <div class="section-head"><div><p class="eyebrow">Live calendar</p><h2>Tournament arena</h2><p>Find your next match and make it count.</p></div><a class="section-link" href="/tournaments">View all tournaments${ic('arrow')}</a></div>
     ${tiles(upcoming,'Upcoming events will appear here once organizers publish them.')}
@@ -232,7 +282,7 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool}={}){
    </section>
    <section>
     <div class="section-head"><div><p class="eyebrow">04 / The leaderboard</p><h2>Top players</h2></div><a class="section-link" href="/rankings">Full standings${ic('arrow')}</a></div>
-    ${leaders.length?leaders.map((x,i)=>`<div class="row"><span class="row-lead"><span class="rank-num">${i+1}</span>${profile(x.name,x.handle)}</span><span class="row-stat">${x.score} points</span></div>`).join(''):empty('No ranked players yet','Rankings start with completed tournament results.','chart')}
+    ${leaders.length?leaders.map((x,i)=>`<div class="row"><span class="row-lead"><span class="rank-num${i<3?' top-'+(i+1):''}">${i+1}</span>${profile(x.name,x.handle)}</span><span class="row-stat">${x.score} points</span></div>`).join(''):empty('No ranked players yet','Rankings start with completed tournament results.','chart')}
    </section>
    <section>
     <div class="section-head"><div><p class="eyebrow">05 / Getting started</p><h2>How it works</h2></div></div>
@@ -261,7 +311,7 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool}={}){
     const status=(s,reason='')=>form(`/tournaments/${key}/status`,`<input name="status" type="hidden" value="${s}">${reason}`,s==='Cancelled'?'Cancel tournament':`Move to ${s}`);
     const matchForm=form(`/tournaments/${key}/match`,field('title','Match title')+field('starts','Match start (IST)','datetime-local','required')+area('room','Private room instructions',500)+field('placement','Placement points, comma-separated','text','required maxlength="300" placeholder="12, 9, 8, 7"')+field('kill_points','Points per elimination','number','required min="0" max="100"'),'Create match');
     const resultForm=matches.length&&members.length?form(`/tournaments/${key}/result`,`<label>Match<select name="match">${matches.map(m=>`<option value="${m.id}">${esc(m.title)}</option>`).join('')}</select></label><label>Player<select name="player">${members.map(m=>`<option value="${m.id}">${esc(m.name)} (@${esc(m.handle)})</option>`).join('')}</select></label>`+field('position','Position','number',`required min="1" max="${members.length}"`)+field('kills','Eliminations','number','required min="0" max="100"'),'Save result or correction'):'';
-    return show(heading('FREE FIRE / '+esc(t.mode),esc(t.title),`${date(t.starts)} · <span class="badge ${statusClass(t.status)}">${esc(t.status)}</span>`)+`<div class="grid two"><article class="card"><p class="eyebrow">Overview</p><h2>Event details</h2><p class="prose">${esc(t.description)}</p><div class="stats"><div class="stat"><b>${t.registered}/${t.capacity}</b><span>Registered</span></div><div class="stat"><b>${t.capacity-t.registered}</b><span>Slots left</span></div></div><p class="card-meta">Organizer ${profile(t.organizer,t.handle)}</p><p class="card-meta">Registration closes ${date(t.deadline)}</p>${t.reason?`<p class="card-meta">Cancellation reason: ${esc(t.reason)}</p>`:''}${open(t)?u?.role==='player'?(joined?form(`/tournaments/${key}/leave`,'','Cancel registration','inline'):t.registered<t.capacity?form(`/tournaments/${key}/join`,'','Join tournament','inline primary'):'<p class="muted">Tournament full</p>'):!u?'<a class="button secondary" href="/login">Sign in to register</a>':'':'<p class="card-meta">Registration not open</p>'}${joined?`<p class="notice">${ic('check')}<span>You are registered.</span></p>`:''}</article><article class="card"><p class="eyebrow">Rules</p><h2>Format &amp; rules</h2><p class="prose">${esc(t.rules)}</p>${u&&t.status!=='Draft'?report('tournament:'+key):''}</article></div><section><div class="section-head"><div><p class="eyebrow">Roster</p><h2>Participants</h2></div><span class="chip">${members.length} registered</span></div>${members.length?`<ul class="chips">${members.map(m=>`<li>${profile(m.name,m.handle)}</li>`).join('')}</ul>`:empty('No participants yet','Registrations will appear here.','users')}</section><section><div class="section-head"><div><p class="eyebrow">Schedule</p><h2>Match schedule</h2></div></div>${matches.length?`<div class="grid">${matches.map(m=>`<article class="card"><div class="card-top"><span class="chip">Match</span><span class="chip">${date(m.starts)}</span></div><h3>${esc(m.title)}</h3>${mine||joined?`<p class="prose">${esc(m.room)}</p>`:''}</article>`).join('')}</div>`:empty('No matches scheduled','Check back after the organizer publishes a match.','calendar')}</section><section><div class="section-head"><div><p class="eyebrow">Standings</p><h2>Results &amp; leaderboard</h2></div></div><p class="filter-note">Organizer-submitted results; not independently verified. Sorted by total score, then eliminations, then username.</p>${scores.length?`<div class="table-wrap"><table class="data"><thead><tr><th scope="col">Rank</th><th scope="col">Player</th><th scope="col">Score</th><th scope="col">Eliminations</th></tr></thead><tbody>${scores.map((s,i)=>`<tr><td class="num">${i+1}</td><td>${profile(s.name,s.handle)}</td><td class="num">${s.score}</td><td class="num">${s.kills}</td></tr>`).join('')}</tbody></table></div>`:empty('No results yet','Results appear after the organizer submits them.','chart')}</section>${mine?`<section class="panel console"><div><p class="eyebrow">Owner tools</p><h2>Organizer controls</h2></div>${next?status(next)+status('Cancelled',area('reason','Cancellation reason',500)):''}${t.status==='Draft'?form(`/tournaments/${key}/edit`,`<label class="field"><span>Title</span><input name="title" required maxlength="85" value="${esc(t.title)}"></label><label class="field"><span>Description</span><textarea name="description" required maxlength="1500">${esc(t.description)}</textarea></label><label class="field"><span>Rules</span><textarea name="rules" required maxlength="2000">${esc(t.rules)}</textarea></label>`,'Save draft'):''}${['Published','Registration Closed','Ongoing'].includes(t.status)&&matches.length<100?matchForm:''}${['Ongoing','Completed'].includes(t.status)?resultForm:''}</section>`:''}`);
+    return show(heading('FREE FIRE / '+esc(t.mode),esc(t.title),`${date(t.starts)} · <span class="badge ${statusClass(t.status)}">${esc(t.status)}</span>`)+`<div class="grid two"><article class="card"><p class="eyebrow">Overview</p><h2>Event details</h2><p class="prose">${esc(t.description)}</p><div class="stats"><div class="stat"><b>${t.registered}/${t.capacity}</b><span>Registered</span></div><div class="stat"><b>${t.capacity-t.registered}</b><span>Slots left</span></div></div><p class="card-meta">Organizer ${profile(t.organizer,t.handle)}</p><p class="card-meta">Registration closes ${t.deadline>now()?`<time data-cd="${t.deadline}" data-cd-label="closes">${date(t.deadline)}</time>`:date(t.deadline)}</p>${t.reason?`<p class="card-meta">Cancellation reason: ${esc(t.reason)}</p>`:''}${open(t)?u?.role==='player'?(joined?form(`/tournaments/${key}/leave`,'','Cancel registration','inline'):t.registered<t.capacity?form(`/tournaments/${key}/join`,'','Join tournament','inline primary'):'<p class="muted">Tournament full</p>'):!u?'<a class="button secondary" href="/login">Sign in to register</a>':'':'<p class="card-meta">Registration not open</p>'}${joined?`<p class="notice">${ic('check')}<span>You are registered.</span></p>`:''}</article><article class="card"><p class="eyebrow">Rules</p><h2>Format &amp; rules</h2><p class="prose">${esc(t.rules)}</p>${u&&t.status!=='Draft'?report('tournament:'+key):''}</article></div><section><div class="section-head"><div><p class="eyebrow">Roster</p><h2>Participants</h2></div><span class="chip">${members.length} registered</span></div>${members.length?`<ul class="chips">${members.map(m=>`<li>${profile(m.name,m.handle)}</li>`).join('')}</ul>`:empty('No participants yet','Registrations will appear here.','users')}</section><section><div class="section-head"><div><p class="eyebrow">Schedule</p><h2>Match schedule</h2></div></div>${matches.length?`<div class="grid">${matches.map(m=>`<article class="card"><div class="card-top"><span class="chip">Match</span><span class="chip">${date(m.starts)}</span></div><h3>${esc(m.title)}</h3>${mine||joined?`<p class="prose">${esc(m.room)}</p>`:''}</article>`).join('')}</div>`:empty('No matches scheduled','Check back after the organizer publishes a match.','calendar')}</section><section><div class="section-head"><div><p class="eyebrow">Standings</p><h2>Results &amp; leaderboard</h2></div></div><p class="filter-note">Organizer-submitted results; not independently verified. Sorted by total score, then eliminations, then username.</p>${scores.length?`<div class="table-wrap"><table class="data"><thead><tr><th scope="col">Rank</th><th scope="col">Player</th><th scope="col">Score</th><th scope="col">Eliminations</th></tr></thead><tbody>${scores.map((s,i)=>`<tr><td class="num">${i+1}</td><td>${profile(s.name,s.handle)}</td><td class="num">${s.score}</td><td class="num">${s.kills}</td></tr>`).join('')}</tbody></table></div>`:empty('No results yet','Results appear after the organizer submits them.','chart')}</section>${mine?`<section class="panel console"><div><p class="eyebrow">Owner tools</p><h2>Organizer controls</h2></div>${next?status(next)+status('Cancelled',area('reason','Cancellation reason',500)):''}${t.status==='Draft'?form(`/tournaments/${key}/edit`,`<label class="field"><span>Title</span><input name="title" required maxlength="85" value="${esc(t.title)}"></label><label class="field"><span>Description</span><textarea name="description" required maxlength="1500">${esc(t.description)}</textarea></label><label class="field"><span>Rules</span><textarea name="rules" required maxlength="2000">${esc(t.rules)}</textarea></label>`,'Save draft'):''}${['Published','Registration Closed','Ongoing'].includes(t.status)&&matches.length<100?matchForm:''}${['Ongoing','Completed'].includes(t.status)?resultForm:''}</section>`:''}`);
    }
    if(page==='dashboard'||page==='organizer'||page==='admin'){
     if(!u)return go('/login');
