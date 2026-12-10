@@ -38,6 +38,139 @@
     window.addEventListener('scroll', onScroll, { passive: true });
   }
 
+  /* ----- Instant navigation: hover prefetch + fetch/swap + skeletons ----- */
+  var main = document.getElementById('content');
+  var navCache = new Map();
+  var navToken = 0;
+
+  function isDocLink(a) {
+    if (!a || !a.href || a.target === '_blank' || a.hasAttribute('download')) return null;
+    var href = a.getAttribute('href') || '';
+    if (!href || href.charAt(0) === '#' || href.indexOf('mailto:') === 0) return null;
+    var url;
+    try { url = new URL(a.href, location.href); } catch (e) { return null; }
+    if (url.origin !== location.origin) return null;
+    if (url.pathname === location.pathname && url.search === location.search) return null;
+    return url.pathname + url.search;
+  }
+
+  function prefetch(key) {
+    if (navCache.has(key)) return;
+    navCache.set(key, fetch(key, { credentials: 'same-origin' }).then(function (res) {
+      if (!res.ok) throw new Error('http ' + res.status);
+      return res.text().then(function (html) {
+        return { html: html, redirected: res.redirected, finalUrl: res.url };
+      });
+    }));
+  }
+
+  function skeleton() {
+    if (!main || main.querySelector('.skel-wrap')) return;
+    main.setAttribute('aria-busy', 'true');
+    main.innerHTML = '<div class="skel-wrap" aria-hidden="true">' +
+      '<div class="skel skel-title"></div><div class="skel skel-line"></div><div class="skel skel-line short"></div>' +
+      '<div class="skel-grid"><div class="skel skel-card"></div><div class="skel skel-card"></div><div class="skel skel-card"></div></div></div>';
+  }
+
+  function swapPage(html, url) {
+    var doc = new DOMParser().parseFromString(html, 'text/html');
+    var fresh = doc.getElementById('content');
+    if (!fresh) { location.href = url; return; }
+    var apply = function () {
+      main.innerHTML = fresh.innerHTML;
+      main.removeAttribute('aria-busy');
+      document.title = doc.title;
+      var live = document.querySelectorAll('.site-nav a[href]');
+      var next = {};
+      [].forEach.call(doc.querySelectorAll('.site-nav a.current[href]'), function (a) { next[a.getAttribute('href')] = 1; });
+      [].forEach.call(live, function (a) {
+        if (next[a.getAttribute('href')]) a.classList.add('current');
+        else a.classList.remove('current');
+      });
+      if (location.hash) {
+        var target = document.querySelector(location.hash);
+        if (target) { target.scrollIntoView(); return; }
+      }
+      window.scrollTo(0, 0);
+    };
+    if (document.startViewTransition && !reduce) document.startViewTransition(apply);
+    else apply();
+  }
+
+  function navigate(key, push) {
+    var token = ++navToken;
+    var wait = setTimeout(skeleton, 130);
+    var entry = navCache.get(key) || fetch(key, { credentials: 'same-origin' }).then(function (res) {
+      if (!res.ok) throw new Error('http ' + res.status);
+      return res.text().then(function (html) {
+        return { html: html, redirected: res.redirected, finalUrl: res.url };
+      });
+    });
+    navCache.set(key, entry);
+    entry.then(function (page) {
+      clearTimeout(wait);
+      if (token !== navToken) return;
+      if (page.redirected) { location.href = page.finalUrl; return; }
+      if (push) history.pushState({}, '', key);
+      swapPage(page.html, key);
+    }).catch(function () {
+      clearTimeout(wait);
+      location.href = key;
+    });
+  }
+
+  if (main && window.fetch && window.DOMParser) {
+    document.addEventListener('click', function (e) {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      var a = e.target.closest ? e.target.closest('a[href]') : null;
+      var key = isDocLink(a);
+      if (!key) return;
+      e.preventDefault();
+      if (header) header.removeAttribute('data-nav');
+      navigate(key, true);
+    });
+    document.addEventListener('mouseover', function (e) {
+      var a = e.target.closest ? e.target.closest('a[href]') : null;
+      var key = isDocLink(a);
+      if (key) prefetch(key);
+    });
+    document.addEventListener('touchstart', function (e) {
+      var a = e.target.closest ? e.target.closest('a[href]') : null;
+      var key = isDocLink(a);
+      if (key) prefetch(key);
+    }, { passive: true });
+    window.addEventListener('popstate', function () {
+      navigate(location.pathname + location.search + location.hash, false);
+    });
+  }
+
+  /* ----- Tap-to-copy (tournament codes) ----- */
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('[data-copy]') : null;
+    if (!b) return;
+    var text = b.getAttribute('data-copy');
+    if (!text) return;
+    var restore = b.textContent;
+    var done = function () {
+      b.textContent = 'Copied!';
+      b.classList.add('copied');
+      setTimeout(function () { b.textContent = restore; b.classList.remove('copied'); }, 1400);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, done);
+    } else {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch (err) {}
+      document.body.removeChild(ta);
+      done();
+    }
+  });
+
   /* ----- Password reveal toggles ----- */
   document.addEventListener('click', function (e) {
     var btn = e.target.closest ? e.target.closest('[data-pw]') : null;
@@ -72,7 +205,7 @@
       var el = clocks[i];
       var at = Number(el.getAttribute('data-cd')) || 0;
       var away = at - now;
-      if (!at || away < -86400000 || away > 1209600000) continue; /* untouched if > 14 days out */
+      if (!at || away < -86400000 || away > 1209600000) continue;
       var label = el.getAttribute('data-cd-label') || 'starts';
       el.textContent = away > 0 ? label + ' in ' + fmt(away) : 'live now';
       el.classList.add('cd');
@@ -86,7 +219,7 @@
     new MutationObserver(function () {
       clearTimeout(refresh);
       refresh = setTimeout(function () { collect(); tick(); }, 200);
-    }).observe(document.getElementById('content') || document.body, { childList: true });
+    }).observe(main || document.body, { childList: true });
   }
 
   /* ----- Forms: prevent double submits, show busy state ----- */
@@ -116,7 +249,7 @@
     }, 6000);
   }
 
-  /* ----- Confirm destructive inline actions (leave / remove / cancel) ----- */
+  /* ----- Confirm destructive inline actions ----- */
   document.addEventListener('click', function (e) {
     var btn = e.target.closest ? e.target.closest('button.danger, .btn-sm.danger') : null;
     if (!btn || btn.closest('form.inline') === null) return;

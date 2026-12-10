@@ -53,22 +53,24 @@ async function seed(){
  for(const [id,email,name,handle,role,bio] of users)
   run('INSERT INTO users(id,email,password,name,handle,role,bio) VALUES(?,?,?,?,?,?,?)',id,email,password,name,handle,role,bio);
 
- const cup=(id,owner,title,description,mode,starts,deadline,capacity,rules,status)=>run(
-  'INSERT INTO tournaments(id,owner,title,description,mode,starts,deadline,capacity,rules,status,created) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
-  id,owner,title,description,mode,starts,deadline,capacity,rules,status,now);
+ const cup=(id,owner,title,description,mode,starts,deadline,capacity,rules,status,code,priv=0)=>run(
+  'INSERT INTO tournaments(id,owner,title,description,mode,starts,deadline,capacity,rules,status,created,code,private) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+  id,owner,title,description,mode,starts,deadline,capacity,rules,status,now,code,priv);
 
  cup('demo-cup-1','demo-user-blaze','Jaipur Fire Cup — Season 01','The flagship community cup of Jaipur. Four squad matches on Bermuda, points across the series decide the champion. Free entry, open slots, streamed finals.',
-  'Squad',at(6*day),at(4*day),24,'Standard competitive rules. No emulators. No teaming. Check-in opens 30 minutes before match one. Room credentials are shared with registered players only.','Published');
+  'Squad',at(6*day),at(4*day),24,'Standard competitive rules. No emulators. No teaming. Check-in opens 30 minutes before match one. Room credentials are shared with registered players only.','Published','FIRE01');
  cup('demo-cup-2','demo-user-crown','Midnight Mayhem Solo Blitz','Fast-paced solo event for night owls. Three back-to-back matches, one life of pressure, total score takes the crown.',
-  'Solo',at(2*day),at(1*day),16,'Solo only. One account per player. Placement points per published table. Toxicity results in immediate disqualification.','Published');
+  'Solo',at(2*day),at(1*day),16,'Solo only. One account per player. Placement points per published table. Toxicity results in immediate disqualification.','Published','MIDNYT');
  cup('demo-cup-3','demo-user-raven','Duo Destruction League','The tightest duo bracket around. Twelve teams, closed lobby, best two matches out of three.',
-  'Duo',at(12*hour),at(-2*hour),12,'Duo teams locked at registration. Roster changes are not allowed after the deadline.','Registration Closed');
+  'Duo',at(12*hour),at(-2*hour),12,'Duo teams locked at registration. Roster changes are not allowed after the deadline.','Registration Closed','DUO12X');
  cup('demo-cup-4','demo-user-blaze','Weekend Warriors Cup','A relaxed weekend squad event with live results. Perfect first tournament for new rosters.',
-  'Squad',at(-3*hour),at(-1*day),16,'Squad matches on Kalahari. Results are submitted by organizers after each match and visible on the leaderboard.','Ongoing');
+  'Squad',at(-3*hour),at(-1*day),16,'Squad matches on Kalahari. Results are submitted by organizers after each match and visible on the leaderboard.','Ongoing','WEEKND');
  cup('demo-cup-5','demo-user-crown','Desert Storm Championship','The completed flagship of the season. Sixteen squads, three maps, one trophy — every result audited and archived.',
-  'Squad',at(-10*day),at(-12*day),16,'Full competitive ruleset with placement points 12,9,8,7,6,5,4,3,2,1 and two points per elimination.','Completed');
+  'Squad',at(-10*day),at(-12*day),16,'Full competitive ruleset with placement points 12,9,8,7,6,5,4,3,2,1 and two points per elimination.','Completed','DSTRM1');
  cup('demo-cup-6','demo-user-raven','Monsoon Clash Invitational','An invitational duo series from the Monsoon season. Clean games, tight scores, archived standings.',
-  'Duo',at(-25*day),at(-27*day),12,'Invitational rules. Organizers may correct results within 24 hours of a match.','Completed');
+  'Duo',at(-25*day),at(-27*day),12,'Invitational rules. Organizers may correct results within 24 hours of a match.','Completed','MONSUN');
+
+ cup('demo-cup-7','demo-user-crown','Invite-Only Scrim Series','A private scrim series for invited rosters only. Hidden from public listings — players find it with its code.','Squad',at(4*day),at(2*day),12,'Private scrims. Share the tournament code with invited captains only.','Published','SCRIM42',1);
 
  // registrations
  const regs=[
@@ -77,7 +79,8 @@ async function seed(){
   ['demo-cup-3',['demo-user-shadow','demo-user-arjun','demo-user-venom','demo-user-silent','demo-user-noor','demo-user-dynamo','demo-user-angel','demo-user-head','demo-user-blazefury','demo-user-mystique','demo-user-ghost','demo-user-blaze']],
   ['demo-cup-4',['demo-user-shadow','demo-user-arjun','demo-user-silent','demo-user-noor','demo-user-dynamo','demo-user-blazefury','demo-user-angel','demo-user-ghost']],
   ['demo-cup-5',['demo-user-shadow','demo-user-arjun','demo-user-venom','demo-user-silent','demo-user-noor','demo-user-dynamo','demo-user-angel','demo-user-head','demo-user-blazefury','demo-user-mystique','demo-user-ghost','demo-user-blaze']],
-  ['demo-cup-6',['demo-user-venom','demo-user-silent','demo-user-head','demo-user-mystique','demo-user-ghost','demo-user-dynamo','demo-user-angel','demo-user-blazefury','demo-user-noor','demo-user-arjun']]
+  ['demo-cup-6',['demo-user-venom','demo-user-silent','demo-user-head','demo-user-mystique','demo-user-ghost','demo-user-dynamo','demo-user-angel','demo-user-blazefury','demo-user-noor','demo-user-arjun']],
+  ['demo-cup-7',['demo-user-venom','demo-user-head','demo-user-mystique']]
  ];
  for(const [tid,list] of regs)for(const uid of list)run('INSERT INTO registrations VALUES(?,?)',tid,uid);
 
@@ -116,15 +119,19 @@ async function seed(){
 
  // squads + members
  const squad=(id,owner,name,description,language,mode,capacity,recruiting)=>run('INSERT INTO squads VALUES(?,?,?,?,?,?,?,?)',id,owner,name,description,language,mode,capacity,recruiting);
- const member=(sid,uid,status='member')=>run('INSERT INTO members VALUES(?,?,?)',sid,uid,status);
+ const member=(sid,uid,status='member',invited=0)=>run('INSERT INTO members(sid,uid,status,invited) VALUES(?,?,?,?)',sid,uid,status,invited);
  squad('demo-squad-1','demo-user-shadow','Jaipur Phoenix','Conqueror-grind squad from Jaipur. We scrim four nights a week and play every community cup. Looking for a disciplined fifth.','Hindi / English','Squad',6,1);
  member('demo-squad-1','demo-user-shadow');member('demo-squad-1','demo-user-arjun');member('demo-squad-1','demo-user-silent');member('demo-squad-1','demo-user-noor');
  squad('demo-squad-2','demo-user-venom','CrownReign Academy','Academy roster for rising duos. Coaching, VOD reviews and a real shot at competitive brackets.','English','Duo',6,1);
  member('demo-squad-2','demo-user-venom');member('demo-squad-2','demo-user-head');
  squad('demo-squad-3','demo-user-dynamo','Midnight Ops','Late-night squad for players who perform best when the lobby sleeps. Aggressive, loud, unstoppable.','Hindi','Squad',8,1);
- member('demo-squad-3','demo-user-dynamo');member('demo-squad-3','demo-user-angel');member('demo-squad-3','demo-user-blazefury');member('demo-squad-3','demo-user-ghost');member('demo-squad-3','demo-user-mystique');
+ member('demo-squad-3','demo-user-dynamo');member('demo-squad-3','demo-user-ghost');member('demo-squad-3','demo-user-mystique');
  squad('demo-squad-4','demo-user-head','Raven Elite','Closed roster of tournament winners. No open slots — respect the grind.','English','Squad',6,0);
  member('demo-squad-4','demo-user-head');member('demo-squad-4','demo-user-venom');member('demo-squad-4','demo-user-mystique');member('demo-squad-4','demo-user-silent');member('demo-squad-4','demo-user-shadow');member('demo-squad-4','demo-user-arjun');
+
+ // free agents + a live squad invite (see SquadLink recruiting board)
+ run("UPDATE users SET lft=1 WHERE id IN ('demo-user-angel','demo-user-blazefury')");
+ member('demo-squad-2','demo-user-dynamo','pending',1);
 
  // community posts
  const post=(id,uid,body,ago)=>run('INSERT INTO posts VALUES(?,?,?,0,?)',id,uid,body,at(-ago));
