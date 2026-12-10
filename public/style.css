@@ -888,3 +888,59 @@ main>.tabs+section{margin-top:36px}
   .account .button{padding:9px 13px}
 }
 .auth-claim{font-size:clamp(1.45rem,2.4vw,1.95rem);font-weight:800;letter-spacing:-.03em;line-height:1.15;color:var(--text);max-width:15ch}
+
+/* ── Trust strip */
+.trust{display:flex;flex-wrap:wrap;gap:12px 26px;margin-top:24px}
+.trust li{display:flex;align-items:center;gap:8px;font-size:.76rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.trust li svg{color:var(--lime);flex:0 0 auto}
+
+/* ── Date tile on event cards */
+.date-tile{display:grid;grid-template-columns:auto auto;gap:2px 10px;align-items:baseline;min-width:64px}
+.date-tile b{font-size:1.7rem;line-height:1;color:var(--lime)}
+.date-tile span{font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;color:var(--white)}
+.date-tile i{grid-column:1/-1;font-size:.68rem;letter-spacing:.1em;color:var(--muted)}
+.event-card .card-top{align-items:flex-start}
+.event-card h3{margin-top:14px}
+
+/* ── Homepage sections */
+.trust li svg,.feature-list .feature svg{stroke-width:1.9}
+.split{display:grid;grid-template-columns:.9fr 1.1fr;gap:34px;align-items:start}
+.split .section-head h2{margin-top:10px}
+.feature-list{display:flex;flex-direction:column;gap:14px;margin:0;padding:0;list-style:none}
+.feature-list .feature{display:flex;gap:14px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.feature-list .feature svg{color:var(--lime);flex:0 0 auto;margin-top:3px}
+.feature-list .feature b{display:block;font-family:var(--mono);font-size:.8rem;letter-spacing:.12em;text-transform:uppercase;color:var(--white);margin:0 0 5px}
+.feature-list .feature p{margin:0;color:var(--muted);font-size:.92rem}
+@media (max-width:760px){.split{grid-template-columns:1fr}}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:16px}
+.step{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:22px 20px}
+.step>b{display:block;font-family:var(--mono);font-size:1.5rem;color:var(--lime);margin-bottom:10px}
+.step h3{margin:0 0 6px;font-size:1rem}
+.step p{margin:0;color:var(--muted);font-size:.9rem}
+@media (max-width:760px){.steps{grid-template-columns:1fr}}
+.podium{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:16px}
+.podium .stat{border:1px solid var(--line);border-radius:12px;background:var(--card);padding:22px 16px}
+.podium .stat:first-child{border-color:var(--lime)}
+.podium .stat b{font-size:1.7rem}
+.podium .stat span{font-size:.7rem}
+@media (max-width:640px){.podium{grid-template-columns:1fr}}
+
+/* ── Stats & empty-state extras */
+.stats{margin-bottom:16px}
+.empty .button{margin-top:16px}
+.actions.center{justify-content:center;text-align:center}
+.section-head h2 a{color:inherit}
+.profile-stats b{font-size:1.2rem}
+.dashboard-stats{margin-top:0}
+
+/* ── Interaction motion */
+@media (hover:hover) and (prefers-reduced-motion:no-preference){
+  .card,.row,.panel,.step,.feature-list .feature{transition:border-color .2s ease,transform .2s ease}
+  .event-card:hover,.tiles a.row:hover,.podium .stat:hover,.feature-list .feature:hover,.step:hover{border-color:var(--line-lit);transform:translateY(-2px)}
+  .section-head h2 a:hover{color:var(--lime)}
+}
+
+/* ── Skip link */
+.skip-link{position:absolute;left:-9999px;top:0;z-index:70;background:var(--lime);color:#050607;padding:11px 18px;font-family:var(--mono);font-size:.74rem;letter-spacing:.14em;text-transform:uppercase;text-decoration:none;border-radius:0 0 8px 0;font-weight:700}
+.skip-link:focus{left:0}
+main:focus{outline:none}

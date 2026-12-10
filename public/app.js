@@ -1,6 +1,4 @@
 /* BlazeZoneX — minimal progressive enhancement (password toggles, mobile nav) */
-document.documentElement.classList.add('js');
-
 var header = document.querySelector('.site-header');
 var toggle = document.querySelector('.nav-toggle');
 if (header && toggle) {
