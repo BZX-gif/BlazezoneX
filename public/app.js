@@ -22,11 +22,17 @@
     });
   }
 
-  /* ----- Sticky header shadow on scroll ----- */
+  /* ----- Sticky header shadow on scroll (rAF-throttled) ----- */
   if (header) {
+    var ticking = false;
     var onScroll = function () {
-      if (window.scrollY > 8) header.setAttribute('data-scrolled', '');
-      else header.removeAttribute('data-scrolled');
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(function () {
+        if (window.scrollY > 8) header.setAttribute('data-scrolled', '');
+        else header.removeAttribute('data-scrolled');
+        ticking = false;
+      });
     };
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
@@ -76,8 +82,11 @@
   collect(); tick();
   if (clocks.length) setInterval(tick, 1000);
   if (window.MutationObserver) {
-    new MutationObserver(function () { collect(); tick(); })
-      .observe(document.body, { childList: true, subtree: true });
+    var refresh = null;
+    new MutationObserver(function () {
+      clearTimeout(refresh);
+      refresh = setTimeout(function () { collect(); tick(); }, 200);
+    }).observe(document.getElementById('content') || document.body, { childList: true });
   }
 
   /* ----- Forms: prevent double submits, show busy state ----- */
