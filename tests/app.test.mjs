@@ -58,6 +58,7 @@ test('HTTP and SQLite: accounts, competition, recruitment and moderation',async 
   await status(`/squads/${sid}/approve`,403,{player:dbid('users','handle','charlie')},b);
   await status(`/squads/${sid}/approve`,303,{player:dbid('users','handle','bravo')},a);
   await status(`/squads/${sid}/approve`,409,{player:dbid('users','handle','charlie')},a);
+  await status(`/squads/${sid}`,200,null,a);await status(`/squads/${sid}`,200);
  });
  await t.test('post escaping, duplicate reports and staff-only moderation',async()=>{
   await status('/community',303,{body:'<script>not markup</script>'},a);const post=db.prepare('SELECT id FROM posts').get().id;
