@@ -2,6 +2,15 @@
 
 BlazeZoneX can use a private Supabase Postgres schema without exposing it through the Data API. The connected project's migration has been applied and checked: 11 tables, RLS enabled, and no anonymous schema access. On a different project, apply `supabase/migrations/202612090001_blazezonex.sql` once in a transaction, for example using the Supabase CLI. Do not rerun it on the initialized project. Keep `blazezonex` out of the Data API's exposed schemas.
 
+## Keeping the schema up to date
+
+Deploying new code that queries new columns requires the matching migration to be applied **first** — otherwise every page returns an error. The full migration chain lives in `supabase/migrations/` and must be applied in filename order:
+
+1. `202612090001_blazezonex.sql` — base schema (tables, RLS, roles).
+2. `202612100001_blazezonex_discovery.sql` — tournament codes, private tournaments, squad invitations (`members.invited`), free agents (`users.lft`).
+
+On this project the chain is already applied (migration `blazezonex_discovery_codes` included). For future migrations, apply each new file once — via `supabase db push`, the Supabase CLI, or the SQL editor — then deploy. Every migration is written to be safe to run once (guarded `IF NOT EXISTS` / backfills), and the Postgres integration test in `npm test` executes the whole chain against a scratch database.
+
 1. Using an authenticated administrator connection in `psql`, provision a dedicated login and set its password interactively (use a generated unique password). Do not use the `postgres` account for the website.
 
    ```sql
