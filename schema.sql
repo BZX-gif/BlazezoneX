@@ -1,10 +1,10 @@
 PRAGMA foreign_keys=ON;
-CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT NOT NULL UNIQUE,password TEXT NOT NULL, name TEXT NOT NULL, handle TEXT NOT NULL UNIQUE,role TEXT NOT NULL CHECK(role IN ('player','organizer','moderator','admin')),bio TEXT NOT NULL DEFAULT '',created TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT NOT NULL UNIQUE,password TEXT NOT NULL, name TEXT NOT NULL, handle TEXT NOT NULL UNIQUE,role TEXT NOT NULL CHECK(role IN ('player','organizer','moderator','admin')),bio TEXT NOT NULL DEFAULT '',lft INTEGER NOT NULL DEFAULT 0,created TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, uid TEXT NOT NULL REFERENCES users(id), expires INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS tournaments(id TEXT PRIMARY KEY,owner TEXT NOT NULL REFERENCES users(id),title TEXT NOT NULL,description TEXT NOT NULL,mode TEXT NOT NULL, starts INTEGER NOT NULL,deadline INTEGER NOT NULL CHECK(deadline<starts),capacity INTEGER NOT NULL CHECK(capacity BETWEEN 2 AND 48),rules TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'Draft' CHECK(status IN ('Draft','Published','Registration Closed','Ongoing','Completed','Cancelled')),created INTEGER NOT NULL, reason TEXT);
+CREATE TABLE IF NOT EXISTS tournaments(id TEXT PRIMARY KEY,owner TEXT NOT NULL REFERENCES users(id),title TEXT NOT NULL,description TEXT NOT NULL,mode TEXT NOT NULL, starts INTEGER NOT NULL,deadline INTEGER NOT NULL CHECK(deadline<starts),capacity INTEGER NOT NULL CHECK(capacity BETWEEN 2 AND 48),rules TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'Draft' CHECK(status IN ('Draft','Published','Registration Closed','Ongoing','Completed','Cancelled')),created INTEGER NOT NULL, reason TEXT, code TEXT, private INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS registrations(tid TEXT REFERENCES tournaments(id),uid TEXT REFERENCES users(id),PRIMARY KEY(tid,uid));
 CREATE TABLE IF NOT EXISTS squads(id TEXT PRIMARY KEY,owner TEXT REFERENCES users(id),name TEXT NOT NULL,description TEXT NOT NULL,language TEXT NOT NULL,mode TEXT NOT NULL,capacity INTEGER NOT NULL,recruiting INTEGER NOT NULL DEFAULT 1);
-CREATE TABLE IF NOT EXISTS members(sid TEXT REFERENCES squads(id),uid TEXT REFERENCES users(id),status TEXT CHECK(status IN ('pending','member')),PRIMARY KEY(sid,uid));
+CREATE TABLE IF NOT EXISTS members(sid TEXT REFERENCES squads(id),uid TEXT REFERENCES users(id),status TEXT CHECK(status IN ('pending','member')),invited INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(sid,uid));
 CREATE TABLE IF NOT EXISTS posts(id TEXT PRIMARY KEY,uid TEXT REFERENCES users(id),body TEXT NOT NULL,hidden INTEGER DEFAULT 0,created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS reports(id TEXT PRIMARY KEY,uid TEXT REFERENCES users(id),target TEXT NOT NULL,body TEXT NOT NULL,resolved INTEGER DEFAULT 0, UNIQUE(uid,target));
 CREATE TABLE IF NOT EXISTS audit(id TEXT PRIMARY KEY,uid TEXT REFERENCES users(id),action TEXT NOT NULL,target TEXT NOT NULL,created INTEGER NOT NULL);
@@ -15,3 +15,4 @@ CREATE INDEX IF NOT EXISTS tournaments_public ON tournaments(status,starts);
 CREATE INDEX IF NOT EXISTS registrations_user ON registrations(uid);
 CREATE INDEX IF NOT EXISTS matches_tournament ON matches(tid);
 CREATE INDEX IF NOT EXISTS posts_recent ON posts(hidden,created);
+CREATE UNIQUE INDEX IF NOT EXISTS tournaments_code ON tournaments(code);

@@ -2,12 +2,16 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {readFileSync} from 'node:fs';
+import {readdir} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
 import {createApp} from '../server.mjs';
 
 test('PostgreSQL migration and server routes under the restricted database role',async t=>{
  const db=new PGlite();
- await db.exec('CREATE ROLE anon; CREATE ROLE authenticated; BEGIN;'+readFileSync(new URL('../supabase/migrations/202612090001_blazezonex.sql',import.meta.url),'utf8')+'COMMIT;');
+ const dir=new URL('../supabase/migrations/',import.meta.url);
+ const files=(await readdir(dir)).filter(f=>f.endsWith('.sql')).sort();
+ const migrations=files.map(f=>readFileSync(new URL(f,dir),'utf8')).join('\n');
+ await db.exec('CREATE ROLE anon; CREATE ROLE authenticated; BEGIN;'+migrations+'COMMIT;');
  await db.exec('SET ROLE anon');
  await assert.rejects(db.query('SELECT * FROM blazezonex.users'),/permission denied/);
  await db.exec('SET ROLE bzx_app');

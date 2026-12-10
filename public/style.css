@@ -1152,3 +1152,108 @@ main>section:not(.hero):not(.stat-band),
 @media(max-width:480px){
   .dash-actions .button{width:100%}
 }
+
+/* ---------- Skeleton loading ---------- */
+.skel-wrap{display:grid;gap:14px;padding:8px 0}
+.skel{
+  position:relative;overflow:hidden;
+  border-radius:10px;
+  background:var(--surface-2);
+  border:1px solid var(--line);
+}
+.skel::after{
+  content:"";position:absolute;inset:0;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.07),transparent);
+  transform:translateX(-100%);
+}
+@media(prefers-reduced-motion:no-preference){.skel::after{animation:shimmer 1.15s ease-in-out infinite}}
+@keyframes shimmer{to{transform:translateX(100%)}}
+.skel-title{height:48px;width:min(430px,72%)}
+.skel-line{height:15px;width:min(560px,92%)}
+.skel-line.short{width:min(340px,58%)}
+.skel-grid{
+  display:grid;gap:17px;margin-top:12px;
+  grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr));
+}
+.skel-card{height:178px;border-radius:var(--radius)}
+
+/* ---------- Page banner (image heroes for interior pages) ---------- */
+.page-jumbo{
+  position:relative;overflow:hidden;
+  border:1px solid var(--line-2);
+  border-radius:var(--radius-lg);
+  background:
+    linear-gradient(100deg,rgba(5,6,8,.95) 0%,rgba(5,6,8,.78) 48%,rgba(5,6,8,.38) 100%),
+    var(--jumbo) center 38%/cover no-repeat,
+    #0a0c0e;
+  margin-top:18px;
+  box-shadow:var(--shadow-2);
+}
+.page-jumbo-inner{position:relative;padding:52px 44px 42px;max-width:780px}
+.page-jumbo h1{margin-top:13px;font-size:clamp(2.15rem,4.8vw,3.3rem);text-shadow:0 4px 26px rgba(0,0,0,.55)}
+.page-jumbo .lede{margin-top:15px;color:var(--text-2)}
+main>.page-jumbo+*{margin-top:26px}
+
+/* ---------- Tournament code search + strip ---------- */
+.code-search{
+  display:flex;align-items:center;gap:11px;flex-wrap:wrap;
+  padding:13px 15px;margin-bottom:18px;
+  background:linear-gradient(180deg,rgba(201,255,61,.06),transparent 60%),var(--surface);
+  border:1px solid var(--lime-line);
+  border-radius:var(--radius);
+}
+.code-search .code-ic{display:grid;place-items:center;width:38px;height:38px;flex:none;border-radius:10px;background:var(--lime-soft);color:var(--lime)}
+.code-search input{
+  flex:1 1 220px;width:auto;
+  font-family:var(--mono);font-size:1.02rem;font-weight:750;
+  letter-spacing:.22em;text-transform:uppercase;
+}
+.code-strip{
+  display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap;
+  padding:17px 20px;margin-top:22px;
+  background:linear-gradient(120deg,rgba(201,255,61,.08),transparent 55%),var(--surface);
+  border:1px solid var(--lime-line);
+  border-radius:var(--radius);
+}
+.code-strip-main{display:grid;gap:6px;min-width:0}
+.code-value{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.code-value b{
+  font-family:var(--mono);font-size:1.65rem;font-weight:800;
+  letter-spacing:.3em;color:var(--lime);
+  cursor:pointer;user-select:all;
+  padding:2px 4px;border-radius:8px;
+  transition:background .15s;
+}
+.code-value b:hover{background:var(--lime-soft)}
+.code-value b.copied{color:var(--text);letter-spacing:.12em}
+
+/* ---------- Slot dots (squads) ---------- */
+.slots-dots{display:inline-flex;gap:3px;align-items:center;margin-right:6px;vertical-align:middle}
+.slots-dots i{
+  width:7px;height:7px;border-radius:50%;
+  background:rgba(255,255,255,.16);
+}
+.slots-dots i.on{background:var(--lime);box-shadow:0 0 6px rgba(201,255,61,.5)}
+
+/* ---------- Free agents & invites ---------- */
+.agent{gap:9px}
+.agent .post-head{font-size:.95rem}
+.invites{padding:22px 24px;display:grid;gap:12px}
+.invites h2{font-size:1.15rem}
+.invites .row{background:var(--surface-2)}
+
+/* ---------- Warn notice ---------- */
+.notice.warn{
+  background:linear-gradient(180deg,rgba(255,176,32,.12),rgba(255,176,32,.05));
+  border-color:var(--amber-line);
+}
+.notice.warn .ic{color:var(--amber)}
+
+/* ---------- Dashboard columns ---------- */
+.dash-col{display:grid;gap:26px;align-content:start}
+
+@media(max-width:720px){
+  .page-jumbo-inner{padding:38px 22px 30px}
+  .code-strip{padding:15px 16px}
+  .code-value b{font-size:1.35rem;letter-spacing:.22em}
+}
