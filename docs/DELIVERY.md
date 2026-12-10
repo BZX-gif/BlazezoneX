@@ -46,7 +46,7 @@ The MVP costs ₹0 on existing hardware and in the development preview. A Supaba
 ## Tests actually run
 
 - `npm run lint`: passed (`node --check`, not a style linter or type checker).
-- `npm test`: 9 passing TAP results (8 integration subtests plus the containing test), no failures. Exercises public routes, access controls and CSRF origin checks, signup/login/logout, private email handling, tournament drafts and permissions, competing registration requests, duplicate and late enrollment, cancellation of registration, organizer quotas, scoring/corrections/audit, squad approval capacity, XSS output escaping, moderation, and auth rate limiting.
+- `npm test`: 16 passing TAP results across 5 suites, no failures. Exercises public routes, access controls and CSRF origin checks (including same-origin navigation with `Origin: null` while cross-site POSTs stay blocked), signup/login/logout, private email handling, tournament drafts and permissions, competing registration requests, duplicate and late enrollment, cancellation of registration, organizer quotas, scoring/corrections/audit, squad detail rendering, squad approval capacity, XSS output escaping, moderation, and auth rate limiting.
 - `git diff --check`: passed. A preview bound successfully to port 3000.
 - Browser viewport checks, keyboard/accessibility audit, Lighthouse, load testing, RLS tests and email recovery tests were not run. No separate known-bug inventory beyond the gaps above has been established.
 
