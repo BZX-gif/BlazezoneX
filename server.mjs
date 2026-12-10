@@ -54,7 +54,19 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool}={}){
    if(req.method==='POST'){
     if(readOnly)fail('This deployment has no persistent database. Account and tournament changes are disabled.',503);
     const expected=origin||`${secure?'https':'http'}://${req.headers.host}`;
-    if(req.headers.origin!==expected)fail('Request origin not allowed.',403);
+    const requestOrigin=req.headers.origin;
+    const expectedUrl=new URL(expected);
+
+    const sameOriginNavigation =
+      requestOrigin === 'null' &&
+      req.headers['sec-fetch-site'] === 'same-origin' &&
+      req.headers['sec-fetch-mode'] === 'navigate' &&
+      req.headers.host === expectedUrl.host &&
+      secure === (expectedUrl.protocol === 'https:');
+
+    if(requestOrigin !== expected && !sameOriginNavigation) {
+      fail('Request origin not allowed.',403);
+    }
     if(!req.headers['content-type']?.startsWith('application/x-www-form-urlencoded'))fail('Unsupported form type.',415);
     const cutoff=now();if(rates.size>1000)for(const [k,v] of rates)if(v.end<cutoff)rates.delete(k);
     const bucket=(u?.id||req.socket.remoteAddress)+(['login','signup'].includes(page)?':auth':':write');
