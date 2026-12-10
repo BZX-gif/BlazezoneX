@@ -53,6 +53,23 @@ async function seed(){
  for(const [id,email,name,handle,role,bio] of users)
   run('INSERT INTO users(id,email,password,name,handle,role,bio) VALUES(?,?,?,?,?,?,?)',id,email,password,name,handle,role,bio);
 
+ // creator + recruitment profile details (UID, YouTube channel, Instagram, in-game role)
+ const creator=(id,ff,yt,ig,role1='')=>run('UPDATE users SET ff_uid=?,youtube=?,instagram=?,game_role=? WHERE id=?',ff,yt,ig,role1,id);
+ creator('demo-user-blaze','5550001112','https://www.youtube.com/@BlazeEsportsIndia','blazeesports.in');
+ creator('demo-user-crown','6660002223','https://www.youtube.com/@CrownReignGaming','crownreign.gg');
+ creator('demo-user-raven','7770003334','https://www.youtube.com/@RavenCupSeries','ravencup.series');
+ creator('demo-user-shadow','1110004445','','shadowqueen_ff','IGL');
+ creator('demo-user-arjun','1110004446','','arjun.fragger','Rusher');
+ creator('demo-user-venom','1110004447','','venom.strike','Sniper');
+ creator('demo-user-silent','1110004448','','silentops','Support');
+ creator('demo-user-noor','1110004449','','noor.ff','Marksman');
+ creator('demo-user-dynamo','1110004450','','dynamoboy.ff','Rusher');
+ creator('demo-user-angel','1110004451','','angel.shot','Marksman');
+ creator('demo-user-head','1110004452','','headhunter.ff','Sniper');
+ creator('demo-user-blazefury','1110004453','','blazefury','Rusher');
+ creator('demo-user-mystique','1110004454','','mystique.ff','IGL');
+ creator('demo-user-ghost','1110004455','','ghostop','Flex');
+
  const cup=(id,owner,title,description,mode,starts,deadline,capacity,rules,status,code,priv=0)=>run(
   'INSERT INTO tournaments(id,owner,title,description,mode,starts,deadline,capacity,rules,status,created,code,private) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
   id,owner,title,description,mode,starts,deadline,capacity,rules,status,now,code,priv);

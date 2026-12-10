@@ -51,12 +51,13 @@
     try { url = new URL(a.href, location.href); } catch (e) { return null; }
     if (url.origin !== location.origin) return null;
     if (url.pathname === location.pathname && url.search === location.search) return null;
-    return url.pathname + url.search;
+    return url.pathname + url.search + url.hash;
   }
 
   function prefetch(key) {
-    if (navCache.has(key)) return;
-    navCache.set(key, fetch(key, { credentials: 'same-origin' }).then(function (res) {
+    var fetchKey = key.split('#')[0];
+    if (navCache.has(fetchKey)) return;
+    navCache.set(fetchKey, fetch(fetchKey, { credentials: 'same-origin' }).then(function (res) {
       if (!res.ok) throw new Error('http ' + res.status);
       return res.text().then(function (html) {
         return { html: html, redirected: res.redirected, finalUrl: res.url };
@@ -80,6 +81,7 @@
       main.innerHTML = fresh.innerHTML;
       main.removeAttribute('aria-busy');
       document.title = doc.title;
+      syncRoleFields(main);
       var live = document.querySelectorAll('.site-nav a[href]');
       var next = {};
       [].forEach.call(doc.querySelectorAll('.site-nav a.current[href]'), function (a) { next[a.getAttribute('href')] = 1; });
@@ -99,14 +101,15 @@
 
   function navigate(key, push) {
     var token = ++navToken;
+    var fetchKey = key.split('#')[0];
     var wait = setTimeout(skeleton, 130);
-    var entry = navCache.get(key) || fetch(key, { credentials: 'same-origin' }).then(function (res) {
+    var entry = navCache.get(fetchKey) || fetch(fetchKey, { credentials: 'same-origin' }).then(function (res) {
       if (!res.ok) throw new Error('http ' + res.status);
       return res.text().then(function (html) {
         return { html: html, redirected: res.redirected, finalUrl: res.url };
       });
     });
-    navCache.set(key, entry);
+    navCache.set(fetchKey, entry);
     entry.then(function (page) {
       clearTimeout(wait);
       if (token !== navToken) return;
@@ -118,6 +121,16 @@
       location.href = key;
     });
   }
+
+  /* ----- Organizer fields visibility on signup (role select) ----- */
+  function syncRoleFields(scope) {
+    var sel = (scope || document).querySelector('select[name=role]');
+    var rf = (scope || document).querySelector('.role-fields');
+    if (sel && rf) rf.hidden = sel.value !== 'organizer';
+  }
+  document.addEventListener('change', function (e) {
+    if (e.target && e.target.matches && e.target.matches('select[name=role]')) syncRoleFields(e.target.form || document);
+  });
 
   if (main && window.fetch && window.DOMParser) {
     document.addEventListener('click', function (e) {
@@ -142,6 +155,7 @@
     window.addEventListener('popstate', function () {
       navigate(location.pathname + location.search + location.hash, false);
     });
+    syncRoleFields(document);
   }
 
   /* ----- Tap-to-copy (tournament codes) ----- */
