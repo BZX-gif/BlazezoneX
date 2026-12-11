@@ -16,12 +16,21 @@ test('HTTP and SQLite: accounts, competition, recruitment and moderation',async 
   const shell=await status('/',200);
   assert.match(shell.headers.get('content-security-policy'),/default-src 'none'/);
   assert.match(shell.headers.get('content-security-policy'),/connect-src 'self'/,'same-origin SPA prefetch/navigation must be allowed');
+  const emptyHome=await shell.text();
+  assert.match(emptyHome,/<b>0 players<\/b>/);
+  assert.match(emptyHome,/Build your four/);
+  assert.doesNotMatch(emptyHome,/Build your five/);
   assert.equal((await status('/admin',303)).headers.get('location'),'/login');
   await status('/signup',403,{},'',{origin:'https://example.org'});
   await status('/signup',400,{role:'admin',name:'staff',handle:'staff',email:'staff@example.org',password:'a proper test password'});
  });
  await t.test('signup, login, logout, private profile fields',async()=>{
-  organizer=await signup('organizer','organizer');db.prepare("UPDATE users SET org_status='approved' WHERE handle='organizer'").run();a=await signup('alpha');b=await signup('bravo');c=await signup('charlie');
+  organizer=await signup('organizer','organizer');db.prepare("UPDATE users SET org_status='approved' WHERE handle='organizer'").run();
+  const singlePlayerHome=await (await status('/',200)).text();
+  assert.match(singlePlayerHome,/<b>1 player<\/b> already in the arena/);
+  assert.match(singlePlayerHome,/<span>Registered player<\/span>/);
+  assert.doesNotMatch(singlePlayerHome,/1 players/);
+  a=await signup('alpha');b=await signup('bravo');c=await signup('charlie');
   const pub=await (await status('/players/alpha',200)).text();assert.ok(!pub.includes('alpha@example.org'));
   await status('/admin',403,null,a);await status('/logout',303,{},a);await status('/dashboard',303,null,a);
   await status('/login',401,{email:'alpha@example.org',password:'a wrong test password'});
@@ -37,6 +46,9 @@ test('HTTP and SQLite: accounts, competition, recruitment and moderation',async 
   await status(`/tournaments/${tid}/status`,303,{status:'Published'},organizer);
   assert.match(await (await status('/tournaments',200)).text(),/Alpha Esports/);
   await status(`/tournaments/${tid}/join`,303,{},a);await status(`/tournaments/${tid}/join`,409,{},a);
+  const oneCupHome=await (await status('/',200)).text();
+  assert.match(oneCupHome,/<span>Tournament hosted<\/span>/);
+  assert.match(oneCupHome,/1 slot remaining/);
   const race=await Promise.all([req(`/tournaments/${tid}/join`,{},b),req(`/tournaments/${tid}/join`,{},c)]);assert.deepEqual(race.map(x=>x.status).sort(),[303,409]);
   await status(`/tournaments/${tid}/leave`,303,{},a);await status(`/tournaments/${tid}/join`,303,{},a);
   db.prepare('UPDATE tournaments SET deadline=? WHERE id=?').run(Date.now()-2000,tid);
@@ -59,11 +71,15 @@ test('HTTP and SQLite: accounts, competition, recruitment and moderation',async 
   assert.match(await (await status(`/tournaments/${tid}`,200)).text(),/lb-solo/);
   assert.ok(db.prepare("SELECT 1 FROM audit WHERE action LIKE 'leaderboard correction%'").get());
   await status(`/tournaments/${tid}/status`,303,{status:'Completed'},organizer);
+  const oneResultHome=await (await status('/',200)).text();
+  assert.match(oneResultHome,/<span>Verified result<\/span>/);
+  assert.match(oneResultHome,/1 verified result/);
   assert.match(await (await status('/rankings',200)).text(),/20 points/);
  });
  await t.test('squad request duplicates and approval capacity',async()=>{
   assert.match(await (await status('/squads',200,null,a)).text(),/action="\/squads"/);
   await status('/squads',303,{name:'Fire Team',description:'For competitive matches',language:'Hindi',mode:'Duo',capacity:2},a);sid=dbid('squads','name','Fire Team');
+  assert.match(await (await status('/',200)).text(),/<span>Squad formed<\/span>/);
   await status(`/squads/${sid}/request`,303,{},b);await status(`/squads/${sid}/request`,409,{},b);await status(`/squads/${sid}/request`,303,{},c);
   await status(`/squads/${sid}/approve`,403,{player:dbid('users','handle','charlie')},b);
   await status(`/squads/${sid}/approve`,303,{player:dbid('users','handle','bravo')},a);
