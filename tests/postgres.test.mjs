@@ -11,15 +11,18 @@ test('PostgreSQL migration and server routes under the restricted database role'
  const dir=new URL('../supabase/migrations/',import.meta.url);
  const files=(await readdir(dir)).filter(f=>f.endsWith('.sql')).sort();
  assert.ok(files.includes('202612110001_tournament_management.sql'));
+ assert.ok(files.includes('202612110003_competitor_toolkit.sql'));
  const migrations=files.map(f=>readFileSync(new URL(f,dir),'utf8')).join('\n');
  await db.exec('CREATE ROLE anon; CREATE ROLE authenticated; BEGIN;'+migrations+'COMMIT;');
  await db.exec('SET ROLE anon');
- for(const table of ['users','match_rooms','teams','team_results','organizer_requests']){
+ for(const table of ['users','match_rooms','teams','team_results','organizer_requests','saved_tournaments']){
   await assert.rejects(db.query(`SELECT * FROM blazezonex.${table}`),/permission denied/,table);
  }
  await db.exec('SET ROLE authenticated');
  await assert.rejects(db.query('SELECT room_id, room_pass FROM blazezonex.match_rooms'),/permission denied/);
  await db.exec('RESET ROLE');
+ const savedRls=await db.query("SELECT relrowsecurity FROM pg_catalog.pg_class WHERE oid='blazezonex.saved_tournaments'::regclass");assert.equal(savedRls.rows[0].relrowsecurity,true);
+
  const nullable=await db.query("SELECT is_nullable FROM information_schema.columns WHERE table_schema='blazezonex' AND table_name='results' AND column_name='position'");
  assert.equal(nullable.rows[0].is_nullable,'YES','team member elimination rows use position=NULL');
 
@@ -68,6 +71,7 @@ test('PostgreSQL migration and server routes under the restricted database role'
  await status(path+'/join',303,{},mate);
  assert.match(await html(path,player),/You are registered/);
  assert.match(await html(path),/PG Esports/);
+ const pgSearch=JSON.parse(await(await status('/api/search?q=test%20CUP',200)).text());assert.ok(pgSearch.groups.tournaments.some(x=>x.title==='Test cup'),'PG search is literal and case-insensitive');
 
  await status(`${path}/match`,303,{title:'Solo PG M1',starts:future(3),placement:'20,5,0',kill_points:2},organizer);
  const soloMid=(await one('SELECT id FROM blazezonex.matches WHERE tid=$1',[tid])).id;
@@ -81,11 +85,23 @@ test('PostgreSQL migration and server routes under the restricted database role'
  await status(`${path}/leaderboard`,303,{match:soloMid,[`pos_${pUid}`]:1,[`kills_${pUid}`]:2,[`pos_${mUid}`]:2,[`kills_${mUid}`]:3},organizer);
  assert.equal((await one('SELECT score FROM blazezonex.results WHERE mid=$1 AND uid=$2',[soloMid,pUid])).score,24,'JSON placement [20,5,0] + 2 kills * 2');
  assert.match(await html(path),/lb-solo/);
+ // Toolkit parity under bzx_app: truthful saves, private calendar secrecy and bulk-sheet import.
+ assert.match(await html(path,player),/aria-pressed="false"/);
+ await status(`${path}/save`,303,{next:path},player);assert.match(await html(path,player),/aria-pressed="true"/);
+ const eventCalendar=await(await status(`${path}/calendar.ics`,200)).text();assert.match(eventCalendar,/Solo PG M1/);assert.doesNotMatch(eventCalendar,/pg-solo-secret/);
+ const myCalendarResponse=await status('/calendar.ics',200,null,player),myCalendar=await myCalendarResponse.text();assert.equal(myCalendarResponse.headers.get('cache-control'),'private, no-store');assert.doesNotMatch(myCalendar,/pg-solo-secret/);
+ await status(`${path}/sheet.csv`,403,null,p3);assert.match(await(await status(`${path}/sheet.csv`,200,null,organizer)).text(),/handle,finish,eliminations/);
+ await status(`${path}/import`,400,{match:soloMid,csv:'handle,finish,eliminations\nplayer,1,3\nunknown,2,1'},organizer);
+ assert.equal((await one('SELECT score FROM blazezonex.results WHERE mid=$1 AND uid=$2',[soloMid,pUid])).score,24);
+ await status(`${path}/import`,303,{match:soloMid,csv:'handle,finish,eliminations\nplayer,1,3\nmate,2,1'},organizer);
+ assert.equal((await one('SELECT score FROM blazezonex.results WHERE mid=$1 AND uid=$2',[soloMid,pUid])).score,26);
+ assert.match(await(await status(`${path}/standings.csv`,200)).text(),/1,player,player,1,1,20,3,26/);
+ assert.equal(await scalar('SELECT count(*) FROM blazezonex.saved_tournaments WHERE tid=$1',[tid]),1);
  const pgHost=await html(path,organizer);assert.match(pgHost,/Tournament control room/);assert.match(pgHost,/sheet-form solo/);
  // Cancel + hard delete removes every dependent PG row.
  await status(`${path}/status`,303,{status:'Cancelled',reason:'PG purge check'},organizer);
  await status(`${path}/delete`,303,{confirm:'yes'},organizer);
- for(const table of ['tournaments','registrations','matches','match_rooms']){
+ for(const table of ['tournaments','registrations','matches','match_rooms','saved_tournaments']){
   const col=table==='tournaments'?'id':'tid';
   assert.equal(await scalar(`SELECT count(*) FROM blazezonex.${table} WHERE ${col}=$1`,[tid]),0,table);
  }
@@ -121,9 +137,10 @@ test('PostgreSQL migration and server routes under the restricted database role'
  // Existing Postgres community & one-owned-squad behavior must not regress.
  await status('/players/player',200);
  await status('/community',303,{body:'Hello arena'},player);
- const squadForm={name:'PG Squad',description:'Postgres roster',language:'English',mode:'Squad',capacity:4};
+ const squadForm={name:'PG Squad',description:'Postgres roster',language:'English',mode:'Squad',capacity:4,looking_for:'Support',play_time:'Fri · 21:00 IST'};
  const created=await status('/squads',303,squadForm,player);
  const squadPath=created.headers.get('location').split('?')[0];
+ assert.match(await html('/squads?role=Support&recruiting=1'),/PG Squad/);assert.doesNotMatch(await html('/squads?role=IGL'),/PG Squad/);
  await status('/squads',409,{...squadForm,name:'Second PG Squad'},player);
  const listing=await html('/squads',player);
  assert.ok(!listing.includes('action="/squads"'));assert.match(listing,/Delete it from its settings before creating a new one/);

@@ -16,8 +16,10 @@ Deploying code that queries new columns or tables requires the matching migratio
    - `match_rooms` (host-sent Room ID/password, `sent`/`sent_at`, `scheduled`/`live`/`finished` state).
    - `team_results` (one placement per Duo/Squad team + summed eliminations).
    - `results.position DROP NOT NULL` so per-player elimination rows in team modes store `position = NULL` (official team finish lives once in `team_results`; Postgres `UNIQUE(mid, position)` permits multiple `NULL`s).
+5. `202612110002_performance_indexes.sql` — 7 additive hot-path indexes.
+6. `202612110003_competitor_toolkit.sql` — `saved_tournaments` (user × event, FK/indexes/RLS/`bzx_app` grant) and optional `squads.looking_for` / `squads.play_time` recruitment filters. Existing tournaments and squads are untouched.
 
-On the connected project (`nugouqwioymytxfkqquk`), all four stages are **already applied** through the Supabase migration API under these recorded versions — do not rerun them:
+On the connected project (`nugouqwioymytxfkqquk`), all six stages are **already applied** through the Supabase migration API under these recorded versions — do not rerun them:
 
 | Local file | Recorded live version | Name |
 | --- | --- | --- |
@@ -26,10 +28,13 @@ On the connected project (`nugouqwioymytxfkqquk`), all four stages are **already
 | `202612100002_blazezonex_creator_profiles.sql` | `20261210174812` | `blazezonex_creator_profiles` |
 | `202612110001_tournament_management.sql` | `20261211023956` | `blazezonex_tournament_management` |
 | `202612110002_performance_indexes.sql` | `20261211134934` | `blazezonex_performance_indexes` |
+| `202612110003_competitor_toolkit.sql` | `20261211160710` | `blazezonex_competitor_toolkit` |
 
 Stage-5 (`performance_indexes`) verification on `2026-12-11`: all 7 indexes (`sessions_expiry`, `members_user_status`, `results_user`, `reports_open`, `audit_recent`, `users_free_agents`, `users_approved_orgs`) confirmed present in schema `blazezonex` via `pg_indexes`; additive `CREATE INDEX IF NOT EXISTS` only.
 
 Post-apply verification on `2026-12-11`: 16 tables, RLS enabled on all 16, 5 new `app_access` policies and 20 `bzx_app` table privileges on the new tables, all 3 new columns present, `results.position` nullable (`YES`), existing user/tournament counts unchanged. On any **other** project, apply pending files once in order (the base file's `CREATE POLICY` statements are run-once) before deploying.
+
+Stage-6 live verification on `2026-12-11`: 17 tables with RLS enabled on all 17, one `saved_tournaments` `app_access` policy, `SELECT,INSERT,UPDATE,DELETE` grants to `bzx_app`, 2 foreign keys + 2 saved-event indexes, both SquadLink columns present (`NOT NULL`), `anon`/`authenticated` SELECT denied, and existing user/tournament/squad counts unchanged. On another project, confirm the same invariants. `tests/postgres.test.mjs` executes all six files under `bzx_app` and checks anonymous/authenticated denial, Solo sheet imports, saved-event deletion cleanup and calendar secrecy.
 
 The migration is additive and safe to run before the old build stops serving traffic: old columns keep their types and defaults, and dropping `NOT NULL` only relaxes `results.position`. `npm test` executes the entire chain from scratch against PGlite and exercises organizer approval, Solo and Duo scoring, joined-only credentials and hard deletes under `SET ROLE bzx_app`.
 
@@ -49,10 +54,11 @@ The migration is additive and safe to run before the old build stops serving tra
    - `APP_ORIGIN` — `https://blazezonex.vercel.app` (or your exact custom HTTPS origin, no trailing slash).
    - `ADMIN_EMAIL` — comma-separated email allowlist for platform owner account(s), e.g. `you@yourdomain.com`. Only these accounts are promoted to `admin` on signup/login and can approve or revoke organizer hosting; never grant `admin` to ordinary organizers or moderators. Use separate credentials, origin and `ADMIN_EMAIL` for any separate preview database.
    - `DATABASE_CA_CERT` — optional Production Config PEM if needed (below).
+   - `SHOW_EXAMPLES` — set `0` to remove all temporary Example Lab UI globally (default `1`).
    - `CROWNREIGN_VIDEO_ID` — optional 11-character YouTube video ID.
 
    Do not put credentials in the repository or chat.
-4. With the stage-4 migration already applied on the connected project, deploy using Node.js 22.x or newer. Smoke-test: owner login → `/admin`, organizer signup (optional YouTube, permanent name) → `/organizer` request → admin approval → create/publish → player join → host sends Room ID & password → non-joined visitor cannot see credentials while the joined player sees them on `/dashboard` and the event page → host finishes match and saves leaderboard → cancel + confirmed delete returns 404 with zero dependent rows. Without `DATABASE_URL`, Vercel intentionally remains read-only.
+4. With stage-6 applied on the connected project, deploy using Node.js 22.x or newer. Smoke-test: owner login → `/admin`, organizer signup (optional YouTube, permanent name) → `/organizer` request → admin approval → create/publish → player join → host sends Room ID & password → non-joined visitor cannot see credentials while the joined player sees them on `/dashboard` and the event page → host finishes match and saves leaderboard (or downloads a sheet template and imports a validated CSV) → save event + download Room-free `.ics` calendar and standings CSV → compare two player handles on `/rankings` → cancel + confirmed delete returns 404 with zero dependent rows. Without `DATABASE_URL`, Vercel intentionally remains read-only.
 
 The app uses its own salted-scrypt authentication and hashed sessions, not Supabase Auth; password resets and email verification aren't included. Per-player, host-only and admin-only authorization is enforced in the app; a transaction-scoped advisory lock serializes the 2-per-day creation quota, active-event limit, team-name/slot uniqueness, capacity checks and leaderboard replacement across instances. Rate limiting is still instance-local, so add trusted edge controls before public signup. Deletions are hard, child-first deletes inside the same transaction (`lib/purge.mjs`). This setup starts with an empty Postgres database and does not copy any existing SQLite data.
 
