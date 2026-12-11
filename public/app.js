@@ -82,6 +82,7 @@
       main.removeAttribute('aria-busy');
       document.title = doc.title;
       syncRoleFields(main);
+      syncFormatPickers(main);
       var live = document.querySelectorAll('.site-nav a[href]');
       var next = {};
       [].forEach.call(doc.querySelectorAll('.site-nav a.current[href]'), function (a) { next[a.getAttribute('href')] = 1; });
@@ -126,10 +127,46 @@
   function syncRoleFields(scope) {
     var sel = (scope || document).querySelector('select[name=role]');
     var rf = (scope || document).querySelector('.role-fields');
-    if (sel && rf) rf.hidden = sel.value !== 'organizer';
+    if (sel && rf) {
+      rf.hidden = sel.value !== 'organizer';
+      var orgInput = rf.querySelector('input[name=org_name]');
+      if (orgInput) orgInput.required = sel.value === 'organizer';
+    }
   }
   document.addEventListener('change', function (e) {
     if (e.target && e.target.matches && e.target.matches('select[name=role]')) syncRoleFields(e.target.form || document);
+  });
+
+  /* ----- Official tournament format summary (Solo / Duo / Squad) ----- */
+  var FORMAT_COPY = {
+    'Solo:solo': ['48 players · individual', 'Official 48-player custom lobby · fixed capacity'],
+    'Duo:teams': ['24 duo teams · team name + 2 players', '48-player lobby · captains register a duo name + 1 teammate'],
+    'Duo:random': ['48 players · Open for random (auto duo groups)', 'No team name needed · individual signups auto-pair into duos of 2'],
+    'Squad:teams': ['12 squad teams · team name + 4 players', '48-player lobby · captains register a squad name + 3 teammates'],
+    'Squad:random': ['48 players · Open for random (auto squad groups)', 'No team name needed · individual signups auto-group into squads of 4']
+  };
+  function syncFormatPickers(scope) {
+    var pickers = (scope || document).querySelectorAll('[data-format-picker]');
+    [].forEach.call(pickers, function (picker) {
+      var modeSel = picker.querySelector('select[name=mode]');
+      var entrySel = picker.querySelector('[data-entry-select]');
+      var wrap = picker.querySelector('[data-entry-wrap]');
+      var summary = picker.querySelector('[data-format-summary]');
+      if (!modeSel || !summary) return;
+      var mode = modeSel.value || 'Solo';
+      var entry = mode === 'Solo' ? 'solo' : ((entrySel && entrySel.value) || 'teams');
+      if (wrap) wrap.hidden = mode === 'Solo';
+      var copy = FORMAT_COPY[mode + ':' + entry] || FORMAT_COPY['Solo:solo'];
+      summary.setAttribute('data-mode', mode);
+      summary.setAttribute('data-entry', entry);
+      var title = summary.querySelector('[data-format-title]');
+      var sub = summary.querySelector('[data-format-sub]');
+      if (title) title.textContent = copy[0];
+      if (sub) sub.textContent = copy[1];
+    });
+  }
+  document.addEventListener('change', function (e) {
+    if (e.target && e.target.closest && e.target.closest('[data-format-picker]')) syncFormatPickers(e.target.form || document);
   });
 
   if (main && window.fetch && window.DOMParser) {
@@ -156,9 +193,12 @@
       navigate(location.pathname + location.search + location.hash, false);
     });
     syncRoleFields(document);
+    syncFormatPickers(document);
   }
 
-  /* ----- Tap-to-copy (tournament codes) ----- */
+  syncFormatPickers(document);
+
+  /* ----- Tap-to-copy (tournament & room codes) ----- */
   document.addEventListener('click', function (e) {
     var b = e.target.closest ? e.target.closest('[data-copy]') : null;
     if (!b) return;
@@ -270,16 +310,17 @@
     var form = btn.closest('form');
     if (!form) return;
     var label = (btn.textContent || '').toLowerCase();
-    if (form.classList.contains('danger') && /delete squad/.test(label)) {
+    if (form.classList.contains('danger') && /delete (squad|tournament)/.test(label)) {
       var box = form.querySelector('input[name="confirm"]');
       if (box && !box.checked) return; // let native required validation prompt first
-      if (!window.confirm('Permanently delete this squad? All members and pending requests will be removed. This cannot be undone.')) {
+      var what = /tournament/.test(label) ? 'this tournament and ALL of its matches, teams, registrations, room credentials and scores' : 'this squad, its members and pending requests';
+      if (!window.confirm('Permanently delete ' + what + '? This cannot be undone.')) {
         e.preventDefault();
       }
       return;
     }
     if (!form.classList.contains('inline')) return;
-    if (/leave|remove|reject|cancel registration/.test(label) && !window.confirm('Are you sure? This action cannot be undone.')) {
+    if (/leave|remove|reject|cancel registration|withdraw|delete|revoke/.test(label) && !window.confirm('Are you sure? This action cannot be undone.')) {
       e.preventDefault();
     }
   });

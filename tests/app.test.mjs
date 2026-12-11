@@ -8,7 +8,7 @@ test('HTTP and SQLite: accounts, competition, recruitment and moderation',async 
  t.after(()=>{server.close();db.close();});const origin=`http://127.0.0.1:${server.address().port}`;
  const req=(path,data,cookie='',overrides={})=>fetch(origin+path,{redirect:'manual',...(data?{method:'POST',body:new URLSearchParams(data)}:{}),headers:{origin,cookie,...overrides}});
  const status=async (p,s,data,cookie,h)=>{const r=await req(p,data,cookie,h);assert.equal(r.status,s,`${p}: ${r.status===s?'':await r.clone().text()}`);return r;};
- const signup=async (handle,role='player')=>{const r=await status('/signup',303,{handle,role,name:handle,email:`${handle}@example.org`,password:'a proper test password'});return r.headers.get('set-cookie').split(';')[0];};
+ const signup=async (handle,role='player')=>{const r=await status('/signup',303,{handle,role,name:handle,email:`${handle}@example.org`,password:'a proper test password',...(role==='organizer'?{org_name:'Alpha Esports'}:{})});return r.headers.get('set-cookie').split(';')[0];};
  const dbid=(table,column,value)=>db.prepare(`SELECT id FROM ${table} WHERE ${column}=?`).get(value).id;
  let organizer,a,b,c,tid,sid,mid;
  await t.test('public routes and access controls',async()=>{
@@ -18,7 +18,7 @@ test('HTTP and SQLite: accounts, competition, recruitment and moderation',async 
   await status('/signup',400,{role:'admin',name:'staff',handle:'staff',email:'staff@example.org',password:'a proper test password'});
  });
  await t.test('signup, login, logout, private profile fields',async()=>{
-  organizer=await signup('organizer','organizer');a=await signup('alpha');b=await signup('bravo');c=await signup('charlie');
+  organizer=await signup('organizer','organizer');db.prepare("UPDATE users SET org_status='approved' WHERE handle='organizer'").run();a=await signup('alpha');b=await signup('bravo');c=await signup('charlie');
   const pub=await (await status('/players/alpha',200)).text();assert.ok(!pub.includes('alpha@example.org'));
   await status('/admin',403,null,a);await status('/logout',303,{},a);await status('/dashboard',303,null,a);
   await status('/login',401,{email:'alpha@example.org',password:'a wrong test password'});
@@ -28,8 +28,11 @@ test('HTTP and SQLite: accounts, competition, recruitment and moderation',async 
  const draft={title:'First Match',description:'Competitive event',rules:'Play fair',mode:'Solo',capacity:2,starts:future(180),deadline:future(120)};
  await t.test('draft ownership, capacity race, duplicates and deadlines',async()=>{
   await status('/tournaments',403,draft,a);const r=await status('/tournaments',303,draft,organizer);tid=r.headers.get('location').split('/').pop().split('?')[0];
+  assert.equal(db.prepare('SELECT capacity FROM tournaments WHERE id=?').get(tid).capacity,48);
+  db.prepare('UPDATE tournaments SET capacity=2 WHERE id=?').run(tid); // legacy lower-cap lobby for the slot race
   await status(`/tournaments/${tid}`,404,null,a);await status(`/tournaments/${tid}/status`,404,{status:'Published'},a);
   await status(`/tournaments/${tid}/status`,303,{status:'Published'},organizer);
+  assert.match(await (await status('/tournaments',200)).text(),/Alpha Esports/);
   await status(`/tournaments/${tid}/join`,303,{},a);await status(`/tournaments/${tid}/join`,409,{},a);
   const race=await Promise.all([req(`/tournaments/${tid}/join`,{},b),req(`/tournaments/${tid}/join`,{},c)]);assert.deepEqual(race.map(x=>x.status).sort(),[303,409]);
   await status(`/tournaments/${tid}/leave`,303,{},a);await status(`/tournaments/${tid}/join`,303,{},a);
@@ -44,11 +47,14 @@ test('HTTP and SQLite: accounts, competition, recruitment and moderation',async 
   db.prepare('UPDATE tournaments SET starts=?,deadline=? WHERE id=?').run(Date.now()-1000,Date.now()-2000,tid);
   db.prepare('UPDATE matches SET starts=? WHERE id=?').run(Date.now()-1000,mid);
   await status(`/tournaments/${tid}/status`,303,{status:'Ongoing'},organizer);
-  const result={match:mid,player:dbid('users','handle','alpha'),position:1,kills:3};
-  await status(`/tournaments/${tid}/result`,403,result,a);await status(`/tournaments/${tid}/result`,303,result,organizer);
-  await status(`/tournaments/${tid}/result`,303,{...result,kills:4},organizer);
+  const alphaId=dbid('users','handle','alpha');
+  const result={match:mid,[`pos_${alphaId}`]:1,[`kills_${alphaId}`]:3};
+  await status(`/tournaments/${tid}/match-state`,303,{match:mid,state:'finished'},organizer);
+  await status(`/tournaments/${tid}/leaderboard`,403,result,a);await status(`/tournaments/${tid}/leaderboard`,303,result,organizer);
+  await status(`/tournaments/${tid}/leaderboard`,303,{...result,[`kills_${alphaId}`]:4},organizer);
   assert.equal(db.prepare('SELECT score FROM results').get().score,20);
-  assert.ok(db.prepare("SELECT 1 FROM audit WHERE action LIKE 'result correction%'").get());
+  assert.match(await (await status(`/tournaments/${tid}`,200)).text(),/lb-solo/);
+  assert.ok(db.prepare("SELECT 1 FROM audit WHERE action LIKE 'leaderboard correction%'").get());
   await status(`/tournaments/${tid}/status`,303,{status:'Completed'},organizer);
   assert.match(await (await status('/rankings',200)).text(),/20 points/);
  });
@@ -90,7 +96,7 @@ test('HTTP and SQLite: accounts, competition, recruitment and moderation',async 
   assert.ok(db.prepare("SELECT 1 FROM audit WHERE action='delete squad' AND target=?").get(sid));
   await status(`/squads/${sid}`,404);await status('/report',400,{target:`squad:${sid}`,reason:'Deleted squad'},b);
   const restored=await (await status('/squads?deleted=1',200,null,a)).text();
-  assert.match(restored,/Squad deleted/);assert.ok(restored.includes('action="/squads"'));
+  assert.match(restored,/Squad and all related reports permanently deleted/);assert.ok(restored.includes('action="/squads"'));
   await status('/squads',303,{name:'Phoenix Team',description:'Fresh start',language:'Hindi',mode:'Squad',capacity:4},a);
   assert.equal(db.prepare('SELECT count(*) n FROM squads WHERE owner=?').get(dbid('users','handle','alpha')).n,1);
  });
@@ -104,12 +110,20 @@ test('HTTP and SQLite: accounts, competition, recruitment and moderation',async 
   await status('/admin',200,null,c);await status(`/admin/${rid}`,303,{hide:'yes'},c);
   assert.doesNotMatch(await (await status('/community',200)).text(),/not markup/);
  });
- await t.test('organizer active and calendar-month limits',async()=>{
-  for(let i=0;i<9;i++){
-   const r=await status('/tournaments',303,{...draft,title:`Draft ${i}`},organizer);
-   if(i<3){const path=r.headers.get('location').split('?')[0];await status(`${path}/status`,i<2?303:409,{status:'Published'},organizer);}
-  }
-  await status('/tournaments',409,draft,organizer);
+ await t.test('organizer active limit, two-per-day IST quota and permanent organizer name',async()=>{
+  const create=async title=>(await status('/tournaments',303,{...draft,title},organizer)).headers.get('location').split('?')[0];
+  const publish=(path,code)=>status(`${path}/status`,code,{status:'Published'},organizer);
+  const p1=await create('Daily cup 2');await publish(p1,303); // First Match + Daily cup 2 = 2 today
+  await status('/tournaments',409,{...draft,title:'Daily cup 3 blocked'},organizer);
+  db.prepare('UPDATE tournaments SET created=? WHERE id=?').run(Date.now()-86400000,tid);
+  const p2=await create('Daily cup 3');await publish(p2,303); // active #2
+  db.prepare('UPDATE tournaments SET created=? WHERE id=?').run(Date.now()-86400000,p1.split('/').pop());
+  const p3=await create('Daily cup 4');await publish(p3,409); // two active tournaments already
+  await status('/tournaments',409,{...draft,title:'Over daily quota'},organizer);
+  await status('/profile',303,{name:'Renamed Contact',org_name:'Forged Org'},organizer);
+  assert.equal(db.prepare("SELECT org_name FROM users WHERE handle='organizer'").get().org_name,'Alpha Esports');
+  const ws=await (await status('/organizer',200,null,organizer)).text();
+  assert.match(ws,/Alpha Esports/);assert.match(ws,/can never be changed/i);assert.match(ws,/Daily creation limit reached/);
  });
  await t.test('account request rate limit',async()=>{
   await status('/login',401,{email:'unknown@example.org',password:'bad test password'});

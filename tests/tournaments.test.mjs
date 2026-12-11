@@ -1,0 +1,447 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import {createHash,randomUUID} from 'node:crypto';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import {migrateSqlite} from '../lib/sqlite-migrate.mjs';
+import {createApp} from '../server.mjs';
+import {formatInfo,istDayWindow,buildLeaderboard,matchPlacement,placementPoints,DEFAULT_PLACEMENT} from '../lib/competition.mjs';
+
+const PASS_HASH=`${'0'.repeat(32)}:${'0'.repeat(128)}`;
+const future=m=>new Date(Date.now()+19800000+m*60000).toISOString().slice(0,16);
+const past=m=>new Date(Date.now()+19800000-m*60000).toISOString().slice(0,16);
+const baseDraft={title:'Arena Cup',description:'Official custom lobby',rules:'Play fair',starts:future(120),deadline:future(60)};
+
+async function boot(t,options={}){
+ const {server,db}=createApp(':memory:','',{adminEmail:'owner@example.org',...options});
+ server.listen(0,'127.0.0.1');await once(server,'listening');
+ t.after(()=>{server.close();db.close();});
+ const origin=`http://127.0.0.1:${server.address().port}`;
+ const req=(path,data,cookie='')=>fetch(origin+path,{redirect:'manual',...(data?{method:'POST',body:new URLSearchParams(data)}:{}),headers:{origin,cookie}});
+ const status=async(path,code,data,cookie)=>{const r=await req(path,data,cookie);assert.equal(r.status,code,`${path}: expected ${code}, got ${r.status} ${r.status===code?'':(await r.clone().text()).match(/<p class="lede">([^<]*)<\/p><a class="button/)?.[1]||''}`);return r;};
+ const html=async(path,cookie='')=>await (await status(path,200,null,cookie)).text();
+ const signup=async(handle,role='player',extra={})=>{
+  const r=await status('/signup',303,{handle,role,name:handle,email:`${handle}@example.org`,password:'a proper test password',...(role==='organizer'?{org_name:`${handle} Official`}:{}),...extra});
+  return r.headers.get('set-cookie').split(';')[0];
+ };
+ // Bulk roster accounts without consuming the per-IP auth endpoint limiter.
+ const directUser=(handle,role='player')=>{
+  const uid=randomUUID(),token=createHash('sha256').update(`tok:${handle}`).digest('hex');
+  db.prepare('INSERT INTO users(id,email,password,name,handle,role) VALUES(?,?,?,?,?,?)').run(uid,`${handle}@example.org`,PASS_HASH,handle,handle,role);
+  db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(createHash('sha256').update(token).digest('hex'),uid,Date.now()+3600000);
+  return {uid,cookie:`bzx=${token}`,handle};
+ };
+ const uid=h=>db.prepare('SELECT id FROM users WHERE handle=?').get(h).id;
+ const count=(sql,...args)=>Number(db.prepare(sql).get(...args).n)||0;
+ const approve=h=>db.prepare("UPDATE users SET org_status='approved' WHERE handle=?").run(h);
+ const backdateCreated=tid=>db.prepare('UPDATE tournaments SET created=? WHERE id=?').run(Date.now()-2*86400000,tid);
+ const createCup=async(cookie,overrides={})=>{
+  const r=await status('/tournaments',303,{...baseDraft,...overrides},cookie);
+  const path=r.headers.get('location').split('?')[0],tid=path.split('/').pop();
+  return {path,tid};
+ };
+ return {db,req,status,html,signup,directUser,uid,count,approve,backdateCreated,createCup};
+}
+
+test('format rules, IST daily window and leaderboard tie-breakers',()=>{
+ assert.equal(formatInfo({mode:'Solo',entry_type:'teams',capacity:48}).capacity,48);
+ assert.equal(formatInfo({mode:'Solo',entry_type:'solo',capacity:48}).entryType,'solo');
+ const duo=formatInfo({mode:'Duo',entry_type:'teams',capacity:24});
+ assert.deepEqual([duo.capacity,duo.maxTeams,duo.maxPlayers,duo.teamSize],[24,24,48,2]);
+ const squad=formatInfo({mode:'Squad',entry_type:'teams',capacity:12});
+ assert.deepEqual([squad.capacity,squad.maxTeams,squad.maxPlayers,squad.teamSize],[12,12,48,4]);
+ for(const mode of ['Duo','Squad']){
+  const rnd=formatInfo({mode,entry_type:'random',capacity:48});
+  assert.equal(rnd.capacity,48);assert.equal(rnd.maxPlayers,48);assert.ok(rnd.isRandom);
+ }
+ assert.equal(formatInfo({mode:'Squad',entry_type:'teams',capacity:2}).capacity,2); // legacy smaller lobby
+ assert.equal(formatInfo({mode:'Duo',entry_type:'teams',capacity:48}).capacity,24); // forged larger cap clamped
+ assert.deepEqual(matchPlacement({placement:'[20,5,0]'}),[20,5,0]);
+ assert.deepEqual(matchPlacement({placement:[15,10]}),[15,10]);
+ assert.deepEqual(matchPlacement({placement:'15, 10, 5'}),[15,10,5]);
+ assert.equal(placementPoints({placement:JSON.stringify([20,5,0])},3),0);
+ assert.deepEqual(matchPlacement({placement:'[9999]'}),DEFAULT_PLACEMENT);
+ assert.deepEqual(matchPlacement({placement:'not json['}),DEFAULT_PLACEMENT);
+
+ // IST midnight is 18:30 UTC.
+ const before=istDayWindow(Date.parse('2026-12-11T18:29:59Z')),after=istDayWindow(Date.parse('2026-12-11T18:30:00Z'));
+ assert.equal(after.start-before.start,86400000);
+ assert.equal(before.start,Date.parse('2026-12-10T18:30:00Z'));
+
+ // Solo: total → Booyah → eliminations → placement points → handle.
+ const users=[['u1','Alpha','alpha'],['u2','Bravo','bravo'],['u3','Charlie','charlie']].map(([id,name,handle])=>({id,name,handle}));
+ const m={id:'m1',tid:'t1',title:'M1',starts:1,kill_points:1,placement:JSON.stringify(DEFAULT_PLACEMENT)};
+ const board=buildLeaderboard({tournament:{mode:'Solo',entry_type:'solo',capacity:48},matches:[m],users,
+  results:[{mid:'m1',uid:'u1',position:2,kills:3,score:12},{mid:'m1',uid:'u2',position:3,kills:4,score:12},{mid:'m1',uid:'u3',position:1,kills:0,score:12}]});
+ assert.deepEqual(board.rows.map(r=>[r.handle,r.total]),[['charlie',12],['bravo',12],['alpha',12]]);
+
+ // Duo: placement counts ONCE per team; eliminations sum across teammates.
+ const teams=[{id:'tm1',tid:'t1',name:'Venom',slot:1,size:2,random:0},{id:'tm2',tid:'t1',name:'Storm',slot:2,size:2,random:0}];
+ const four=[['p1','P One','p1'],['p2','P Two','p2'],['p3','P Three','p3'],['p4','P Four','p4']].map(([id,name,handle])=>({id,name,handle}));
+ const members=[{team_id:'tm1',tid:'t1',uid:'p1',role:'captain'},{team_id:'tm1',tid:'t1',uid:'p2',role:'player'},{team_id:'tm2',tid:'t1',uid:'p3',role:'captain'},{team_id:'tm2',tid:'t1',uid:'p4',role:'player'}];
+ const duoBoard=buildLeaderboard({tournament:{mode:'Duo',entry_type:'teams',capacity:24},matches:[m],teams,members,users:four,
+  teamResults:[{mid:'m1',team_id:'tm1',position:1,place_pts:12,kills:4,score:16},{mid:'m1',team_id:'tm2',position:2,place_pts:9,kills:8,score:17}],
+  results:[{mid:'m1',uid:'p1',position:null,kills:3,score:15},{mid:'m1',uid:'p2',position:null,kills:1,score:13},{mid:'m1',uid:'p3',position:null,kills:5,score:14},{mid:'m1',uid:'p4',position:null,kills:3,score:12}]});
+ assert.deepEqual(duoBoard.rows.map(r=>[r.name,r.placePts,r.kills,r.total]),[['Storm',9,8,17],['Venom',12,4,16]]);
+ assert.deepEqual(duoBoard.rows[1].perMatch.m1.playerKills.map(p=>p.kills),[3,1]);
+});
+
+test('organizer identity: permanent name, optional YouTube, admin-only approval and revocation',async t=>{
+ const app=await boot(t);const {db,req,status,html,signup,uid}=app;
+ const owner=await signup('owner','organizer',{email:'owner@example.org',org_name:'BlazeZoneX Ops'});
+ const adminRow=db.prepare("SELECT role,org_name,org_status FROM users WHERE handle='owner'").get();
+ assert.deepEqual({...adminRow},{role:'admin',org_name:'BlazeZoneX Ops',org_status:'approved'});
+
+ await status('/signup',400,{handle:'noname',role:'organizer',name:'No Name',email:'noname@example.org',password:'a proper test password'});
+ const host=await signup('nighthost','organizer',{org_name:'Night Owls',instagram:'nightowls.ff'}); // no YouTube
+ const saved=db.prepare("SELECT org_name,org_status,youtube,instagram FROM users WHERE handle='nighthost'").get();
+ assert.deepEqual({...saved},{org_name:'Night Owls',org_status:'locked',youtube:'',instagram:'nightowls.ff'});
+ const gate=await html('/organizer',host);
+ assert.match(gate,/Night Owls/);assert.match(gate,/can never be changed/i);assert.match(gate,/Send access request/);assert.ok(!gate.includes('action="/tournaments"'));
+ await status('/tournaments',403,{...baseDraft,mode:'Solo'},host);
+ await status('/profile',303,{name:'Host Contact',org_name:'Forged Name',bio:'bio'},host);
+ assert.equal(db.prepare("SELECT org_name FROM users WHERE handle='nighthost'").get().org_name,'Night Owls');
+
+ await status('/organizer/request',400,{message:'too short'},host);
+ await status('/organizer/request',303,{message:'Running two free custom lobbies every weekend with audited match sheets.'},host);
+ assert.equal(db.prepare("SELECT org_status FROM users WHERE handle='nighthost'").get().org_status,'pending');
+ await status('/organizer/request',409,{message:'Duplicate pending request attempt with enough characters.'},host);
+ assert.match(await html('/organizer',host),/Access request pending/);
+ const rid=db.prepare("SELECT id FROM organizer_requests WHERE uid=? AND status='pending'").get(uid('nighthost')).id;
+
+ const mod=app.directUser('moduser','moderator');
+ assert.ok(!(await html('/admin',mod.cookie)).includes(`/admin/organizers/${rid}`));
+ await status(`/admin/organizers/${rid}`,403,{decision:'approved'},mod.cookie);
+ await status(`/admin/organizers/${rid}`,403,{decision:'approved'},host);
+ assert.match(await html('/admin',owner),/Night Owls/);
+ await status(`/admin/organizers/${rid}`,400,{decision:'rejected',review_note:''},owner);
+ await status(`/admin/organizers/${rid}`,303,{decision:'rejected',review_note:'Add your Free Fire UID and match schedule.'},owner);
+ assert.equal(db.prepare("SELECT org_status FROM users WHERE handle='nighthost'").get().org_status,'locked');
+ assert.match(await html('/organizer',host),/Add your Free Fire UID and match schedule\./);
+
+ await status('/organizer/request',303,{message:'UID added to profile; publishing Bermuda & Purgatory series on schedule.'},host);
+ const rid2=db.prepare("SELECT id FROM organizer_requests WHERE uid=? AND status='pending'").get(uid('nighthost')).id;
+ await status(`/admin/organizers/${rid2}`,303,{decision:'approved'},owner);
+ assert.equal(db.prepare("SELECT org_status FROM users WHERE handle='nighthost'").get().org_status,'approved');
+ const {path}=await app.createCup(host,{title:'Night Owls Solo',mode:'Solo'});
+ await status(`${path}/status`,303,{status:'Published'},host);
+ assert.match(await html('/tournaments'),/Night Owls/);
+ assert.match(await html(path),/Night Owls/);
+ assert.match(await html('/players/nighthost'),/Night Owls/);
+ assert.match(await html('/tournaments?organizer=Night+Owls'),/Night Owls Solo/);
+
+ // Revoke locks new creation without deleting existing tournaments.
+ await status('/admin/organizers',303,{uid:uid('nighthost'),review_note:'Paused for review'},owner);
+ assert.equal(db.prepare("SELECT org_status FROM users WHERE handle='nighthost'").get().org_status,'revoked');
+ await status('/tournaments',403,{...baseDraft,mode:'Solo'},host);
+ assert.match(await html('/organizer',host),/revoked by the platform admin/);
+ const revokedHostView=await html(path,host);
+ assert.match(revokedHostView,/Night Owls Solo/);assert.match(revokedHostView,/New tournaments and publishing are locked/);
+ assert.match(await html(path),/Night Owls Solo/);
+
+ // Player upgrade: YouTube optional, permanent name, withdraw request.
+ const up=await signup('upgrader','player');
+ await status('/upgrade',303,{org_name:'Rising Sun Esports',ff_uid:'5588991122',instagram:'risingsun'},up);
+ const upRow=db.prepare("SELECT role,org_name,org_status,youtube FROM users WHERE handle='upgrader'").get();
+ assert.deepEqual({...upRow},{role:'organizer',org_name:'Rising Sun Esports',org_status:'locked',youtube:''});
+ await status('/upgrade',403,{org_name:'Second Name',ff_uid:'5588991122'},up);
+ await status('/organizer/request',303,{message:'Community duo nights every Friday with public match sheets.'},up);
+ await status('/organizer/request',303,{withdraw:'1'},up);
+ assert.equal(db.prepare("SELECT org_status FROM users WHERE handle='upgrader'").get().org_status,'locked');
+ await req('/logout',{},up);
+});
+
+test('official lobby capacities, named Duo/Squad rosters and Open for random grouping',async t=>{
+ const app=await boot(t);const {db,req,status,html,signup,directUser,uid,count}=app;
+ const host=await signup('captainorg','organizer',{org_name:'Circuit Guild'});app.approve('captainorg');
+
+ const solo=await app.createCup(host,{title:'Solo 48',mode:'Solo',capacity:2});
+ assert.deepEqual({...db.prepare('SELECT capacity,entry_type FROM tournaments WHERE id=?').get(solo.tid)},{capacity:48,entry_type:'solo'});
+ const duo=await app.createCup(host,{title:'Duo 24',mode:'Duo',entry_type:'teams',capacity:48});
+ assert.deepEqual({...db.prepare('SELECT capacity,entry_type FROM tournaments WHERE id=?').get(duo.tid)},{capacity:24,entry_type:'teams'});
+ app.backdateCreated(solo.tid);app.backdateCreated(duo.tid);
+ const squad=await app.createCup(host,{title:'Squad 12',mode:'Squad',entry_type:'teams',capacity:48});
+ assert.deepEqual({...db.prepare('SELECT capacity,entry_type FROM tournaments WHERE id=?').get(squad.tid)},{capacity:12,entry_type:'teams'});
+ app.backdateCreated(squad.tid);
+ const duoR=await app.createCup(host,{title:'Duo Random',mode:'Duo',entry_type:'random'});
+ app.backdateCreated(duoR.tid);
+ const squadR=await app.createCup(host,{title:'Squad Random',mode:'Squad',entry_type:'random'});
+ assert.equal(db.prepare('SELECT capacity FROM tournaments WHERE id=?').get(duoR.tid).capacity,48);
+ assert.equal(db.prepare('SELECT capacity FROM tournaments WHERE id=?').get(squadR.tid).capacity,48);
+
+ const players=Array.from({length:12},(_,i)=>directUser(`p${String(i+1).padStart(2,'0')}`));
+ const orgMate=await signup('mateorg','organizer',{org_name:'Mate Org'});
+ void orgMate;
+
+ // Solo lobby full check (legacy cap 2 respected) + concurrent last-slot race.
+ db.prepare('UPDATE tournaments SET capacity=2 WHERE id=?').run(solo.tid);
+ await status(`${solo.path}/status`,303,{status:'Published'},host);
+ const soloRace=await Promise.all([0,1,2].map(i=>req(`${solo.path}/join`,{},players[i].cookie)));
+ assert.deepEqual(soloRace.map(r=>r.status).sort(),[303,303,409]);
+ assert.equal(count('SELECT count(*) n FROM registrations WHERE tid=?',solo.tid),2);
+ await status(`${solo.path}/status`,303,{status:'Cancelled',reason:'Rescheduled'},host);
+
+ // Duo named teams: validation, uniqueness, slot cap and captain-only withdrawal.
+ await status(`${duo.path}/status`,303,{status:'Published'},host);
+ assert.match(await html(duo.path,players[2].cookie),/Register your duo/);
+ await status(`${duo.path}/join`,400,{team_name:'Venom'},players[2].cookie);
+ await status(`${duo.path}/join`,400,{team_name:'Venom',mate_1:'p03'},players[2].cookie); // self
+ await status(`${duo.path}/join`,400,{team_name:'Venom',mate_1:'mateorg'},players[2].cookie); // organizer account
+ await status(`${duo.path}/join`,400,{team_name:'Venom',mate_1:'ghost_handle'},players[2].cookie);
+ await status(`${duo.path}/join`,303,{team_name:'Venom',mate_1:'@p04'},players[2].cookie);
+ assert.equal(count('SELECT count(*) n FROM registrations WHERE tid=?',duo.tid),2);
+ await status(`${duo.path}/join`,409,{team_name:'vEnOm',mate_1:'p06'},players[4].cookie); // case-insensitive name
+ await status(`${duo.path}/join`,409,{team_name:'Storm',mate_1:'p04'},players[4].cookie); // already registered mate
+ await status(`${duo.path}/leave`,403,{},players[3].cookie); // teammate cannot withdraw roster
+ await status(`${duo.path}/join`,303,{team_name:'Storm',mate_1:'p06'},players[4].cookie);
+ db.prepare('UPDATE tournaments SET capacity=2 WHERE id=?').run(duo.tid); // full at 2 teams
+ await status(`${duo.path}/join`,409,{team_name:'Titan',mate_1:'p08'},players[6].cookie);
+ const duoPage=await html(duo.path,players[6].cookie);
+ assert.match(duoPage,/Lobby full/);assert.match(duoPage,/Venom/);
+ await status(`${duo.path}/leave`,303,{},players[2].cookie); // captain withdraws whole Venom duo; Storm remains
+ assert.equal(count('SELECT count(*) n FROM registrations WHERE tid=?',duo.tid),2);
+ assert.equal(count('SELECT count(*) n FROM team_members WHERE tid=?',duo.tid),2);
+ assert.deepEqual(db.prepare('SELECT name FROM teams WHERE tid=?').all(duo.tid).map(r=>r.name),['Storm']);
+ await status(`${duo.path}/status`,303,{status:'Cancelled',reason:'Done testing'},host);
+
+ // Squad named team requires 3 distinct teammates and registers all four.
+ await status(`${squad.path}/status`,303,{status:'Published'},host);
+ await status(`${squad.path}/join`,400,{team_name:'Phoenix',mate_1:'p02',mate_2:'p03'},players[0].cookie); // p01 already in solo cup, not this one; missing mate_3
+ await status(`${squad.path}/join`,400,{team_name:'Phoenix',mate_1:'p02',mate_2:'p02',mate_3:'p04'},players[0].cookie);
+ await status(`${squad.path}/join`,303,{team_name:'Phoenix',mate_1:'p02',mate_2:'p03',mate_3:'p04'},players[0].cookie);
+ assert.equal(count('SELECT count(*) n FROM registrations WHERE tid=?',squad.tid),4);
+ const teammateView=await html(squad.path,players[1].cookie);
+ assert.match(teammateView,/You are registered/);assert.match(teammateView,/Phoenix/);assert.ok(!teammateView.includes('Withdraw team'));
+ await status(`${squad.path}/leave`,303,{},players[0].cookie);
+ assert.equal(count('SELECT count(*) n FROM registrations WHERE tid=?',squad.tid),0);
+
+ // Open for random: no team name; squads auto-fill 4 then spill into next group; cap enforced.
+ db.prepare('UPDATE tournaments SET capacity=5 WHERE id=?').run(squadR.tid);
+ await status(`${squadR.path}/status`,303,{status:'Published'},host);
+ for(let i=0;i<5;i++)await status(`${squadR.path}/join`,303,{},players[i].cookie);
+ await status(`${squadR.path}/join`,409,{},players[5].cookie); // 6th blocked by 5-player cap
+ const groups=db.prepare('SELECT t.slot,t.name,t.size,count(m.uid) n FROM teams t JOIN team_members m ON m.team_id=t.id WHERE t.tid=? GROUP BY t.id ORDER BY t.slot').all(squadR.tid);
+ assert.deepEqual(groups.map(g=>[g.name,g.n]),[['Squad 01',4],['Squad 02',1]]);
+ const rndPage=await html(squadR.path,players[4].cookie);
+ assert.match(rndPage,/Squad 02/);assert.match(rndPage,/Open for random/);
+ await status(`${squadR.path}/leave`,303,{},players[4].cookie);
+ assert.equal(count("SELECT count(*) n FROM teams WHERE tid=? AND name='Squad 02'",squadR.tid),0); // empty auto-group removed
+ await status(`${squadR.path}/join`,303,{team_name:'Ignored For Random'},players[5].cookie); // no team name required
+ assert.equal(count('SELECT count(*) n FROM registrations WHERE tid=?',squadR.tid),5);
+ void uid;void signup;
+});
+
+test('joined-only Room ID & password, host-only finish gate and Solo / Duo / Squad match sheets',async t=>{
+ const app=await boot(t);const {db,req,status,html,directUser}=app;
+ const host=directUser('host1','organizer');db.prepare("UPDATE users SET org_name='Prime Hosts',org_status='approved' WHERE handle='host1'").run();
+ const outsider=directUser('outsider');
+ const roster=Array.from({length:8},(_,i)=>directUser(`rp${i+1}`));
+
+ // --- SOLO ---
+ const solo=await app.createCup(host.cookie,{title:'Prime Solo',mode:'Solo'});
+ await status(`${solo.path}/status`,303,{status:'Published'},host.cookie);
+ for(const p of roster.slice(0,3))await status(`${solo.path}/join`,303,{},p.cookie);
+ await status(`${solo.path}/match`,303,{title:'Solo M1',starts:future(121),placement:'12,9,8',kill_points:1},host.cookie);
+ const soloMid=db.prepare('SELECT id FROM matches WHERE tid=?').get(solo.tid).id;
+ await status(`${solo.path}/room`,403,{match:soloMid,room_id:'112233',room_pass:'secret'},outsider.cookie);
+ assert.ok(!(await html(solo.path,roster[0].cookie)).includes('112233'));
+ assert.match(await html(solo.path,roster[0].cookie),/Waiting for the host/);
+ await status(`${solo.path}/room`,303,{match:soloMid,room_id:'112233',room_pass:'alpha-pw',note:'Bermuda'},host.cookie);
+ for(const ck of ['',outsider.cookie]){
+  const page=await html(solo.path,ck);
+  assert.ok(!page.includes('112233')&&!page.includes('alpha-pw'));
+  assert.match(page,/visible only to joined players/);
+ }
+ const joinedPage=await html(solo.path,roster[0].cookie);
+ assert.ok(joinedPage.includes('112233')&&joinedPage.includes('alpha-pw'));
+ assert.ok(!(await html('/dashboard',outsider.cookie)).includes('alpha-pw'));
+ assert.ok((await html('/dashboard',roster[0].cookie)).includes('alpha-pw'));
+ await status(`${solo.path}/room`,303,{match:soloMid,room_id:'445566',room_pass:'rotated-pw'},host.cookie);
+ assert.ok(!(await html(solo.path,roster[0].cookie)).includes('alpha-pw'));
+ assert.ok((await html(solo.path,roster[0].cookie)).includes('rotated-pw'));
+
+ await status(`${solo.path}/match-state`,403,{match:soloMid,state:'finished'},roster[0].cookie);
+ await status(`${solo.path}/match-state`,409,{match:soloMid,state:'finished'},host.cookie); // not started yet
+ await status(`${solo.path}/leaderboard`,409,{match:soloMid,[`pos_${roster[0].uid}`]:1},host.cookie); // finish gate
+ db.prepare('UPDATE matches SET starts=? WHERE id=?').run(Date.now()-5000,soloMid);
+ await status(`${solo.path}/match-state`,303,{match:soloMid,state:'live'},host.cookie);
+ await status(`${solo.path}/match-state`,303,{match:soloMid,state:'finished'},host.cookie);
+ const dup={match:soloMid,[`pos_${roster[0].uid}`]:1,[`kills_${roster[0].uid}`]:2,[`pos_${roster[1].uid}`]:1};
+ await status(`${solo.path}/leaderboard`,400,dup,host.cookie);
+ const soloSheet={match:soloMid,[`pos_${roster[0].uid}`]:1,[`kills_${roster[0].uid}`]:3,[`pos_${roster[1].uid}`]:2,[`kills_${roster[1].uid}`]:6,[`pos_${roster[2].uid}`]:3,[`kills_${roster[2].uid}`]:1};
+ await status(`${solo.path}/leaderboard`,403,soloSheet,roster[0].cookie);
+ await status(`${solo.path}/leaderboard`,303,soloSheet,host.cookie);
+ const soloHostView=await html(solo.path,host.cookie);
+ assert.match(soloHostView,/Tournament control room/);assert.match(soloHostView,/sheet-form solo/);assert.match(soloHostView,/Save leaderboard correction/);
+ const soloBoard=await html(solo.path);
+ assert.match(soloBoard,/lb-solo/);assert.ok(soloBoard.indexOf('@')!==-1);
+ // r1 (15 pts + Booyah) beats r2 (15 pts, 0 Booyah); podium DOM order is #1, #2, #3.
+ const soloRows=soloBoard.slice(soloBoard.lastIndexOf('lb-podium'));assert.ok(soloRows.indexOf('@rp1')<soloRows.indexOf('@rp2')&&soloRows.indexOf('@rp2')<soloRows.indexOf('@rp3'),'solo order by total then Booyah');
+ assert.match(await html(`${solo.path}?match=${soloMid}`),/Single-match standings/);
+ db.prepare('UPDATE tournaments SET starts=?,deadline=? WHERE id=?').run(Date.now()-10000,Date.now()-20000,solo.tid);
+ await status(`${solo.path}/status`,303,{status:'Registration Closed'},host.cookie);
+ await status(`${solo.path}/status`,303,{status:'Ongoing'},host.cookie);
+ await status(`${solo.path}/status`,303,{status:'Completed'},host.cookie);
+ assert.match(await html(solo.path),/Champion/);
+
+ // --- DUO (placement counted once per duo) ---
+ app.backdateCreated(solo.tid);
+ const duo=await app.createCup(host.cookie,{title:'Prime Duos',mode:'Duo',entry_type:'teams'});
+ await status(`${duo.path}/status`,303,{status:'Published'},host.cookie);
+ await status(`${duo.path}/join`,303,{team_name:'Venom',mate_1:'rp2'},roster[0].cookie);
+ await status(`${duo.path}/join`,303,{team_name:'Storm',mate_1:'rp4'},roster[2].cookie);
+ db.prepare('UPDATE tournaments SET starts=?,deadline=? WHERE id=?').run(Date.now()-600000,Date.now()-660000,duo.tid);
+ await status(`${duo.path}/match`,303,{title:'Duo M1',starts:past(1),placement:'12,9,8',kill_points:1},host.cookie);
+ const duoMid=db.prepare('SELECT id FROM matches WHERE tid=?').get(duo.tid).id;
+ await status(`${duo.path}/room`,303,{match:duoMid,room_id:'duo-room',room_pass:'duo-pass'},host.cookie);
+ // Non-captain teammate also receives sent credentials; outsiders never do.
+ const matePage=await html(duo.path,roster[1].cookie);
+ assert.ok(matePage.includes('duo-room')&&matePage.includes('duo-pass'));
+ assert.ok(!(await html(duo.path,roster[7].cookie)).includes('duo-pass'));
+ db.prepare('UPDATE matches SET starts=? WHERE id=?').run(Date.now()-5000,duoMid);
+ await status(`${duo.path}/match-state`,303,{match:duoMid,state:'finished'},host.cookie);
+ const [venom,storm]=db.prepare('SELECT id,name FROM teams WHERE tid=? ORDER BY slot').all(duo.tid);
+ await status(`${duo.path}/leaderboard`,400,{match:duoMid,[`tpos_${venom.id}`]:1,[`tpos_${storm.id}`]:1},host.cookie);
+ await status(`${duo.path}/leaderboard`,303,{match:duoMid,
+  [`tpos_${venom.id}`]:1,[`kills_${roster[0].uid}`]:3,[`kills_${roster[1].uid}`]:1,
+  [`tpos_${storm.id}`]:2,[`kills_${roster[2].uid}`]:5,[`kills_${roster[3].uid}`]:3},host.cookie);
+ const duoTr=db.prepare('SELECT team_id,place_pts,kills,score FROM team_results WHERE mid=? ORDER BY score DESC').all(duoMid);
+ assert.deepEqual(duoTr.map(x=>[x.place_pts,x.kills,x.score]),[[9,8,17],[12,4,16]]);
+ assert.equal(countNullPositions(db,duoMid),4);
+ // Global player rows hold individual elimination points only; team placement is stored once in team_results.
+ assert.deepEqual(db.prepare('SELECT uid,score FROM results WHERE mid=? ORDER BY kills DESC,uid').all(duoMid).map(r=>r.score),[5,3,3,1]);
+ const duoHostView=await html(duo.path,host.cookie);
+ assert.match(duoHostView,/sheet-form duo/);assert.match(duoHostView,/Delete match/);
+ const duoHtml=await html(duo.path);
+ assert.match(duoHtml,/lb-duo/);assert.match(duoHtml,/Venom/);assert.match(duoHtml,/Storm/);
+ assert.ok(duoHtml.indexOf('Storm')<duoHtml.lastIndexOf('Venom'),'Storm leads duo standings');
+ // Host deletes match -> scores, team_results and room credentials vanish.
+ await status(`${duo.path}/delete-match`,403,{match:duoMid},outsider.cookie);
+ await status(`${duo.path}/delete-match`,303,{match:duoMid},host.cookie);
+ for(const table of ['matches','match_rooms','results','team_results'])assert.equal(app.count(`SELECT count(*) n FROM ${table} WHERE ${table==='matches'?'id':'mid'}=?`,duoMid),0,table);
+ await status(`${duo.path}/status`,303,{status:'Cancelled',reason:'Series wrapped'},host.cookie);
+
+ // --- SQUAD (4-man roster aggregation & squad design) ---
+ app.backdateCreated(duo.tid);
+ const squad=await app.createCup(host.cookie,{title:'Prime Squads',mode:'Squad',entry_type:'teams'});
+ await status(`${squad.path}/status`,303,{status:'Published'},host.cookie);
+ await status(`${squad.path}/join`,303,{team_name:'Alpha Four',mate_1:'rp2',mate_2:'rp3',mate_3:'rp4'},roster[0].cookie);
+ await status(`${squad.path}/join`,303,{team_name:'Omega Four',mate_1:'rp6',mate_2:'rp7',mate_3:'rp8'},roster[4].cookie);
+ db.prepare('UPDATE tournaments SET starts=?,deadline=? WHERE id=?').run(Date.now()-600000,Date.now()-660000,squad.tid);
+ await status(`${squad.path}/match`,303,{title:'Squad M1',starts:past(1),placement:'12,9',kill_points:1},host.cookie);
+ const sqMid=db.prepare('SELECT id FROM matches WHERE tid=?').get(squad.tid).id;
+ db.prepare('UPDATE matches SET starts=? WHERE id=?').run(Date.now()-5000,sqMid);
+ await status(`${squad.path}/match-state`,303,{match:sqMid,state:'finished'},host.cookie);
+ const [alpha4,omega4]=db.prepare('SELECT id FROM teams WHERE tid=? ORDER BY slot').all(squad.tid);
+ const kills=Object.fromEntries(roster.map((p,i)=>[`kills_${p.uid}`,i<4?1:2]));
+ await status(`${squad.path}/leaderboard`,303,{match:sqMid,[`tpos_${alpha4.id}`]:1,[`tpos_${omega4.id}`]:2,...kills},host.cookie);
+ const sqTr=db.prepare('SELECT team_id,place_pts,kills,score FROM team_results WHERE mid=? ORDER BY score DESC').all(sqMid);
+ assert.deepEqual(sqTr.map(x=>[x.place_pts,x.kills,x.score]),[[9,8,17],[12,4,16]]);
+ const sqHostView=await html(squad.path,host.cookie);
+ assert.match(sqHostView,/sheet-form squad/);assert.match(sqHostView,/Team finish #/);
+ const sqHtml=await html(squad.path);
+ assert.match(sqHtml,/lb-squad/);assert.match(sqHtml,/WWCD/);assert.match(sqHtml,/Alpha Four/);assert.match(sqHtml,/Omega Four/);
+});
+
+function countNullPositions(db,mid){
+ return Number(db.prepare('SELECT count(*) n FROM results WHERE mid=? AND position IS NULL').get(mid).n)||0;
+}
+
+test('hard deletes remove every dependent row for tournaments, posts and squads',async t=>{
+ const app=await boot(t);const {db,status,html,directUser}=app;
+ const host=directUser('purgehost','organizer');db.prepare("UPDATE users SET org_name='Purge Ops',org_status='approved' WHERE handle='purgehost'").run();
+ const cap=directUser('teamcap'),mate=directUser('teammate'),reporter=directUser('reporter'),mod=directUser('mod','moderator');
+
+ const cup=await app.createCup(host.cookie,{title:'Purge Cup',mode:'Duo',entry_type:'teams'});
+ await status(`${cup.path}/status`,303,{status:'Published'},host.cookie);
+ await status(`${cup.path}/join`,303,{team_name:'Doomed Duo',mate_1:'teammate'},cap.cookie);
+ db.prepare('UPDATE tournaments SET starts=?,deadline=? WHERE id=?').run(Date.now()-600000,Date.now()-660000,cup.tid);
+ await status(`${cup.path}/match`,303,{title:'Purge M1',starts:past(1),placement:'12,9',kill_points:1},host.cookie);
+ const mid=db.prepare('SELECT id FROM matches WHERE tid=?').get(cup.tid).id;
+ await status(`${cup.path}/room`,303,{match:mid,room_id:'purge-id',room_pass:'purge-pw'},host.cookie);
+ db.prepare('UPDATE matches SET starts=? WHERE id=?').run(Date.now()-5000,mid);
+ await status(`${cup.path}/match-state`,303,{match:mid,state:'finished'},host.cookie);
+ const teamId=db.prepare('SELECT id FROM teams WHERE tid=?').get(cup.tid).id;
+ await status(`${cup.path}/leaderboard`,303,{match:mid,[`tpos_${teamId}`]:1,[`kills_${cap.uid}`]:2,[`kills_${mate.uid}`]:1},host.cookie);
+ await status('/report',303,{target:`tournament:${cup.tid}`,reason:'Check this event'},reporter.cookie);
+ assert.ok(app.count('SELECT count(*) n FROM team_results WHERE mid=?',mid)>0);
+
+ await status(`${cup.path}/delete`,403,{confirm:'yes'},cap.cookie);
+ await status(`${cup.path}/delete`,409,{confirm:'yes'},host.cookie); // active -> cancel first
+ await status(`${cup.path}/status`,303,{status:'Cancelled',reason:'Organizer withdrew event'},host.cookie);
+ await status(`${cup.path}/delete`,400,{},host.cookie);
+ const del=await status(`${cup.path}/delete`,303,{confirm:'yes'},host.cookie);
+ assert.equal(del.headers.get('location'),'/organizer?deleted=1');
+ await status(cup.path,404);
+ assert.equal(app.count('SELECT count(*) n FROM tournaments WHERE id=?',cup.tid),0);
+ assert.equal(app.count('SELECT count(*) n FROM registrations WHERE tid=?',cup.tid),0);
+ assert.equal(app.count('SELECT count(*) n FROM teams WHERE tid=?',cup.tid),0);
+ assert.equal(app.count('SELECT count(*) n FROM team_members WHERE tid=?',cup.tid),0);
+ assert.equal(app.count('SELECT count(*) n FROM matches WHERE tid=?',cup.tid),0);
+ assert.equal(app.count('SELECT count(*) n FROM match_rooms WHERE tid=?',cup.tid),0);
+ assert.equal(app.count('SELECT count(*) n FROM team_results WHERE tid=?',cup.tid),0);
+ assert.equal(app.count('SELECT count(*) n FROM results WHERE mid=?',mid),0);
+ assert.equal(app.count('SELECT count(*) n FROM reports WHERE target=?',`tournament:${cup.tid}`),0);
+ assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+ assert.match(await html('/organizer?deleted=1',host.cookie),/permanently deleted/);
+
+ // Community post hard delete removes the post and its reports.
+ await status('/community',303,{body:'Delete me cleanly'},cap.cookie);
+ const postId=db.prepare('SELECT id FROM posts WHERE uid=?').get(cap.uid).id;
+ await status('/report',303,{target:`post:${postId}`,reason:'Spam check'},reporter.cookie);
+ await status(`/community/${postId}/delete`,403,{},reporter.cookie);
+ await status(`/community/${postId}/delete`,303,{},cap.cookie);
+ assert.equal(app.count('SELECT count(*) n FROM posts WHERE id=?',postId),0);
+ assert.equal(app.count('SELECT count(*) n FROM reports WHERE target=?',`post:${postId}`),0);
+ await status('/community',303,{body:'Moderator cleanup'},cap.cookie);
+ const post2=db.prepare("SELECT id FROM posts WHERE body='Moderator cleanup'").get().id;
+ await status(`/community/${post2}/delete`,303,{},mod.cookie);
+ assert.equal(app.count('SELECT count(*) n FROM posts WHERE id=?',post2),0);
+
+ // Squad hard delete also purges reports targeting the squad.
+ await status('/squads',303,{name:'Gone Squad',description:'Temporary roster',language:'English',mode:'Duo',capacity:4},cap.cookie);
+ const sid=db.prepare("SELECT id FROM squads WHERE name='Gone Squad'").get().id;
+ await status('/report',303,{target:`squad:${sid}`,reason:'Report squad'},reporter.cookie);
+ await status(`/squads/${sid}/delete`,303,{confirm:'yes'},cap.cookie);
+ assert.equal(app.count('SELECT count(*) n FROM squads WHERE id=?',sid),0);
+ assert.equal(app.count('SELECT count(*) n FROM members WHERE sid=?',sid),0);
+ assert.equal(app.count('SELECT count(*) n FROM reports WHERE target=?',`squad:${sid}`),0);
+ assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+});
+
+test('existing local SQLite databases upgrade in place (NOT NULL results.position rebuilt)',()=>{
+ const legacy=new DatabaseSync(':memory:');
+ // Pre-upgrade schema shape: results.position INTEGER NOT NULL + no org/entry columns yet.
+ legacy.exec(`PRAGMA foreign_keys=ON;
+ CREATE TABLE users(id TEXT PRIMARY KEY,email TEXT NOT NULL UNIQUE,password TEXT NOT NULL,name TEXT NOT NULL,handle TEXT NOT NULL UNIQUE,role TEXT NOT NULL,bio TEXT NOT NULL DEFAULT '',created TEXT DEFAULT CURRENT_TIMESTAMP);
+ CREATE TABLE sessions(id TEXT PRIMARY KEY,uid TEXT NOT NULL REFERENCES users(id),expires INTEGER NOT NULL);
+ CREATE TABLE tournaments(id TEXT PRIMARY KEY,owner TEXT NOT NULL REFERENCES users(id),title TEXT NOT NULL,description TEXT NOT NULL,mode TEXT NOT NULL,starts INTEGER NOT NULL,deadline INTEGER NOT NULL CHECK(deadline<starts),capacity INTEGER NOT NULL CHECK(capacity BETWEEN 2 AND 48),rules TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'Draft',created INTEGER NOT NULL,reason TEXT);
+ CREATE TABLE registrations(tid TEXT REFERENCES tournaments(id),uid TEXT REFERENCES users(id),PRIMARY KEY(tid,uid));
+ CREATE TABLE matches(id TEXT PRIMARY KEY,tid TEXT REFERENCES tournaments(id),title TEXT NOT NULL,starts INTEGER NOT NULL,room TEXT NOT NULL,kill_points INTEGER NOT NULL,placement TEXT NOT NULL);
+ CREATE TABLE results(mid TEXT REFERENCES matches(id),uid TEXT REFERENCES users(id),position INTEGER NOT NULL,kills INTEGER NOT NULL,score INTEGER NOT NULL,submitted INTEGER NOT NULL,submitter TEXT REFERENCES users(id),PRIMARY KEY(mid,uid),UNIQUE(mid,position));
+ INSERT INTO users(id,email,password,name,handle,role) VALUES('u-old','old@example.org','x:y','Old Org','oldorg','organizer');
+ INSERT INTO users(id,email,password,name,handle,role) VALUES('p-old','pold@example.org','x:y','Old Player','oldplayer','player');
+ INSERT INTO tournaments(id,owner,title,description,mode,starts,deadline,capacity,rules,created) VALUES('t-old','u-old','Old Cup','Legacy','Duo',200000,100000,12,'Fair',50000);
+ INSERT INTO matches VALUES('m-old','t-old','M1',200000,'',1,'[12,9]');
+ INSERT INTO results VALUES('m-old','p-old',1,2,14,210000,'u-old');`);
+ const schema=readFileSync(new URL('../schema.sql',import.meta.url),'utf8');
+ let n=0;const genCode=()=>`OLDCD${++n}`;
+ migrateSqlite(legacy,schema,genCode);
+ const pos=legacy.prepare('PRAGMA table_info(results)').all().find(c=>c.name==='position');
+ assert.equal(Number(pos.notnull),0);
+ assert.equal(legacy.prepare('SELECT score FROM results WHERE mid=?').get('m-old').score,14);
+ assert.equal(legacy.prepare('SELECT org_name,org_status FROM users WHERE id=?').get('u-old').org_status,'locked');
+ assert.equal(legacy.prepare('SELECT entry_type FROM tournaments WHERE id=?').get('t-old').entry_type,'teams');
+ assert.ok(legacy.prepare('SELECT code FROM tournaments WHERE id=?').get('t-old').code);
+ // Member rows with NULL position coexist under UNIQUE(mid,position).
+ legacy.prepare("INSERT INTO users(id,email,password,name,handle,role) VALUES('p-old2','pold2@example.org','x:y','Old Mate','oldmate','player')").run();
+ legacy.prepare('UPDATE results SET position=NULL WHERE mid=?').run('m-old');
+ legacy.prepare('INSERT INTO results VALUES(?,?,NULL,?,?,?,?)').run('m-old','p-old2',3,3,220000,'u-old');
+ legacy.prepare('INSERT INTO results VALUES(?,?,NULL,?,?,?,?)').run('m-old','u-old',1,1,220000,'u-old');
+ assert.equal(legacy.prepare('SELECT count(*) n FROM results WHERE mid=? AND position IS NULL').get('m-old').n,3);
+ assert.deepEqual(legacy.prepare('PRAGMA foreign_key_check').all(),[]);
+ // Re-running the upgrade is idempotent.
+ migrateSqlite(legacy,schema,genCode);
+ legacy.close();
+});

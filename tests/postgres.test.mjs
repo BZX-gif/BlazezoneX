@@ -10,39 +10,128 @@ test('PostgreSQL migration and server routes under the restricted database role'
  const db=new PGlite();
  const dir=new URL('../supabase/migrations/',import.meta.url);
  const files=(await readdir(dir)).filter(f=>f.endsWith('.sql')).sort();
+ assert.ok(files.includes('202612110001_tournament_management.sql'));
  const migrations=files.map(f=>readFileSync(new URL(f,dir),'utf8')).join('\n');
  await db.exec('CREATE ROLE anon; CREATE ROLE authenticated; BEGIN;'+migrations+'COMMIT;');
  await db.exec('SET ROLE anon');
- await assert.rejects(db.query('SELECT * FROM blazezonex.users'),/permission denied/);
+ for(const table of ['users','match_rooms','teams','team_results','organizer_requests']){
+  await assert.rejects(db.query(`SELECT * FROM blazezonex.${table}`),/permission denied/,table);
+ }
+ await db.exec('SET ROLE authenticated');
+ await assert.rejects(db.query('SELECT room_id, room_pass FROM blazezonex.match_rooms'),/permission denied/);
+ await db.exec('RESET ROLE');
+ const nullable=await db.query("SELECT is_nullable FROM information_schema.columns WHERE table_schema='blazezonex' AND table_name='results' AND column_name='position'");
+ assert.equal(nullable.rows[0].is_nullable,'YES','team member elimination rows use position=NULL');
+
  await db.exec('SET ROLE bzx_app');
- const {server}=createApp(undefined,'',{pool:{connect:async()=>({query:db.query.bind(db),release(){}})}});
+ const {server}=createApp(undefined,'',{pool:{connect:async()=>({query:db.query.bind(db),release(){}})},adminEmail:'owner@example.org'});
  server.listen(0,'127.0.0.1');await once(server,'listening');
  t.after(async()=>{server.close();await db.close();});
  const origin=`http://127.0.0.1:${server.address().port}`;
  const request=(path,data,cookie='')=>fetch(origin+path,{redirect:'manual',headers:{origin,cookie},...(data?{method:'POST',body:new URLSearchParams(data)}:{})});
- for(const path of ['/','/squads?q=fire','/tournaments?organizer=test','/rankings','/community'])assert.equal((await request(path)).status,200,path);
- async function signup(handle,role){const response=await request('/signup',{email:handle+'@example.org',name:handle,handle,role,password:'a proper test password'});assert.equal(response.status,303);return response.headers.get('set-cookie').split(';')[0];}
- const organizer=await signup('organizer','organizer');const player=await signup('player','player');
+ const status=async(path,code,data,cookie)=>{const r=await request(path,data,cookie);assert.equal(r.status,code,`${path}: ${r.status}`);return r;};
+ const html=async(path,cookie='')=>await (await status(path,200,null,cookie)).text();
+ const scalar=async(sql,params=[])=>{const r=await db.query(sql,params);return Number(Object.values(r.rows[0])[0]);};
+ const one=async(sql,params=[])=>(await db.query(sql,params)).rows[0];
+
+ for(const path of ['/','/squads?q=fire','/tournaments?organizer=test','/rankings','/community'])await status(path,200);
+ async function signup(handle,role,extra={}){
+  const response=await status('/signup',303,{email:handle+'@example.org',name:handle,handle,role,password:'a proper test password',...(role==='organizer'?{org_name:`${handle} Official`}:{}),...extra});
+  return response.headers.get('set-cookie').split(';')[0];
+ }
+ const owner=await signup('owner','organizer',{email:'owner@example.org',org_name:'BZX PG Ops'});
+ const organizer=await signup('organizer','organizer',{org_name:'PG Esports',instagram:'pg.esports'});
+ const player=await signup('player','player');
+ const mate=await signup('mate','player');
+ const p3=await signup('third','player');
+ const p4=await signup('fourth','player');
+ const uid=async h=>(await one('SELECT id FROM blazezonex.users WHERE handle=$1',[h])).id;
+
+ // Locked organizer cannot create; admin approves request; YouTube stays optional.
  const future=h=>new Date(Date.now()+19800000+h*3600000).toISOString().slice(0,16);
- const draft=await request('/tournaments',{title:'Test cup',description:'Free event',mode:'Solo',starts:future(2),deadline:future(1),capacity:2,rules:'Play fair'},organizer);
- assert.equal(draft.status,303);const path=draft.headers.get('location').split('?')[0];
- assert.equal((await request(path+'/status',{status:'Published'},organizer)).status,303);
- assert.equal((await request(path+'/join',{},player)).status,303);
- assert.equal((await request(path+'/join',{},player)).status,409);
- assert.match(await (await request(path,undefined,player)).text(),/You are registered/);
- assert.equal((await request('/players/player')).status,200);
- assert.equal((await request('/community',{body:'Hello arena'},player)).status,303);
+ const past=m=>new Date(Date.now()+19800000-m*60000).toISOString().slice(0,16);
+ const base={title:'Test cup',description:'Free event',rules:'Play fair',starts:future(3),deadline:future(2)};
+ await status('/tournaments',403,{...base,mode:'Solo'},organizer);
+ await status('/organizer/request',303,{message:'Postgres verified weekly duo and solo custom rooms.'},organizer);
+ const reqRow=await one("SELECT id FROM blazezonex.organizer_requests WHERE status='pending'");
+ await status(`/admin/organizers/${reqRow.id}`,303,{decision:'approved'},owner);
+ const orgUser=await one("SELECT org_name,org_status,youtube FROM blazezonex.users WHERE handle='organizer'");
+ assert.deepEqual(orgUser,{org_name:'PG Esports',org_status:'approved',youtube:''});
+
+ // Solo flow: official capacity, custom JSON placement, joined-only room credentials, finish + sheet.
+ const draft=await status('/tournaments',303,{...base,mode:'Solo',capacity:2},organizer);
+ const path=draft.headers.get('location').split('?')[0],tid=path.split('/').pop();
+ assert.equal((await one('SELECT capacity FROM blazezonex.tournaments WHERE id=$1',[tid])).capacity,48);
+ await status(path+'/status',303,{status:'Published'},organizer);
+ await status(path+'/join',303,{},player);
+ await status(path+'/join',409,{},player);
+ await status(path+'/join',303,{},mate);
+ assert.match(await html(path,player),/You are registered/);
+ assert.match(await html(path),/PG Esports/);
+
+ await status(`${path}/match`,303,{title:'Solo PG M1',starts:future(3),placement:'20,5,0',kill_points:2},organizer);
+ const soloMid=(await one('SELECT id FROM blazezonex.matches WHERE tid=$1',[tid])).id;
+ await status(`${path}/room`,303,{match:soloMid,room_id:'pg-solo-room',room_pass:'pg-solo-secret'},organizer);
+ assert.ok(!(await html(path,p3)).includes('pg-solo-secret'));
+ assert.ok((await html(path,player)).includes('pg-solo-secret'));
+ assert.ok((await html('/dashboard',mate)).includes('pg-solo-secret'));
+ await db.query('UPDATE blazezonex.matches SET starts=$2 WHERE id=$1',[soloMid,Date.now()-5000]);
+ await status(`${path}/match-state`,303,{match:soloMid,state:'finished'},organizer);
+ const pUid=await uid('player'),mUid=await uid('mate');
+ await status(`${path}/leaderboard`,303,{match:soloMid,[`pos_${pUid}`]:1,[`kills_${pUid}`]:2,[`pos_${mUid}`]:2,[`kills_${mUid}`]:3},organizer);
+ assert.equal((await one('SELECT score FROM blazezonex.results WHERE mid=$1 AND uid=$2',[soloMid,pUid])).score,24,'JSON placement [20,5,0] + 2 kills * 2');
+ assert.match(await html(path),/lb-solo/);
+ const pgHost=await html(path,organizer);assert.match(pgHost,/Tournament control room/);assert.match(pgHost,/sheet-form solo/);
+ // Cancel + hard delete removes every dependent PG row.
+ await status(`${path}/status`,303,{status:'Cancelled',reason:'PG purge check'},organizer);
+ await status(`${path}/delete`,303,{confirm:'yes'},organizer);
+ for(const table of ['tournaments','registrations','matches','match_rooms']){
+  const col=table==='tournaments'?'id':'tid';
+  assert.equal(await scalar(`SELECT count(*) FROM blazezonex.${table} WHERE ${col}=$1`,[tid]),0,table);
+ }
+ assert.equal(await scalar('SELECT count(*) FROM blazezonex.results WHERE mid=$1',[soloMid]),0);
+
+ // Duo flow: named teams, per-team placement once + NULL member positions under bzx_app, squad-design math parity.
+ await db.query('UPDATE blazezonex.tournaments SET created=created-1 WHERE false'); // no-op keeps SET ROLE session warm
+ const duoDraft=await status('/tournaments',303,{...base,title:'PG Duos',mode:'Duo',entry_type:'teams',capacity:48},organizer);
+ const duoPath=duoDraft.headers.get('location').split('?')[0],duoTid=duoPath.split('/').pop();
+ assert.equal((await one('SELECT capacity FROM blazezonex.tournaments WHERE id=$1',[duoTid])).capacity,24);
+ await status(`${duoPath}/status`,303,{status:'Published'},organizer);
+ await status(`${duoPath}/join`,303,{team_name:'PG Venom',mate_1:'mate'},player);
+ await status(`${duoPath}/join`,303,{team_name:'PG Storm',mate_1:'fourth'},p3);
+ await db.query('UPDATE blazezonex.tournaments SET starts=$2,deadline=$3 WHERE id=$1',[duoTid,Date.now()-600000,Date.now()-660000]);
+ await status(`${duoPath}/match`,303,{title:'Duo PG M1',starts:past(1),placement:'12,9',kill_points:1},organizer);
+ const duoMid=(await one('SELECT id FROM blazezonex.matches WHERE tid=$1',[duoTid])).id;
+ await db.query('UPDATE blazezonex.matches SET starts=$2 WHERE id=$1',[duoMid,Date.now()-5000]);
+ await status(`${duoPath}/match-state`,303,{match:duoMid,state:'finished'},organizer);
+ const [venom,storm]=(await db.query('SELECT id,name FROM blazezonex.teams WHERE tid=$1 ORDER BY slot',[duoTid])).rows;
+ const p3Uid=await uid('third'),p4Uid=await uid('fourth');
+ await status(`${duoPath}/leaderboard`,303,{match:duoMid,
+  [`tpos_${venom.id}`]:1,[`kills_${pUid}`]:3,[`kills_${mUid}`]:1,
+  [`tpos_${storm.id}`]:2,[`kills_${p3Uid}`]:5,[`kills_${p4Uid}`]:3},organizer);
+ const teamScores=(await db.query('SELECT place_pts,kills,score FROM blazezonex.team_results WHERE mid=$1 ORDER BY score DESC',[duoMid])).rows;
+ assert.deepEqual(teamScores,[{place_pts:9,kills:8,score:17},{place_pts:12,kills:4,score:16}]);
+ assert.equal(await scalar('SELECT count(*) FROM blazezonex.results WHERE mid=$1 AND position IS NULL',[duoMid]),4);
+ assert.match(await html(duoPath),/lb-duo/);
+ await status(`${duoPath}/delete-match`,303,{match:duoMid},organizer);
+ assert.equal(await scalar('SELECT count(*) FROM blazezonex.team_results WHERE mid=$1',[duoMid]),0);
+ assert.equal(await scalar('SELECT count(*) FROM blazezonex.results WHERE mid=$1',[duoMid]),0);
+ assert.equal(await scalar('SELECT count(*) FROM blazezonex.match_rooms WHERE mid=$1',[duoMid]),0);
+
+ // Existing Postgres community & one-owned-squad behavior must not regress.
+ await status('/players/player',200);
+ await status('/community',303,{body:'Hello arena'},player);
  const squadForm={name:'PG Squad',description:'Postgres roster',language:'English',mode:'Squad',capacity:4};
- const created=await request('/squads',squadForm,player);assert.equal(created.status,303);
+ const created=await status('/squads',303,squadForm,player);
  const squadPath=created.headers.get('location').split('?')[0];
- assert.equal((await request('/squads',{...squadForm,name:'Second PG Squad'},player)).status,409);
- const listing=await (await request('/squads',undefined,player)).text();
+ await status('/squads',409,{...squadForm,name:'Second PG Squad'},player);
+ const listing=await html('/squads',player);
  assert.ok(!listing.includes('action="/squads"'));assert.match(listing,/Delete it from its settings before creating a new one/);
- assert.equal((await request(squadPath+'/delete',{},player)).status,400);
- assert.equal((await request(squadPath+'/delete',{confirm:'yes'},organizer)).status,403);
- const removed=await request(squadPath+'/delete',{confirm:'yes'},player);
- assert.equal(removed.status,303);assert.equal(removed.headers.get('location'),'/squads?deleted=1');
- assert.equal((await request(squadPath)).status,404);
- assert.match(await (await request('/squads',undefined,player)).text(),/action="\/squads"/);
- assert.equal((await request('/squads',{...squadForm,name:'Replacement PG Squad'},player)).status,303);
+ await status(squadPath+'/delete',400,{},player);
+ await status(squadPath+'/delete',403,{confirm:'yes'},organizer);
+ const removed=await status(squadPath+'/delete',303,{confirm:'yes'},player);
+ assert.equal(removed.headers.get('location'),'/squads?deleted=1');
+ await status(squadPath,404);
+ assert.match(await html('/squads',player),/action="\/squads"/);
+ await status('/squads',303,{...squadForm,name:'Replacement PG Squad'},player);
 });
