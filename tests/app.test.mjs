@@ -53,12 +53,46 @@ test('HTTP and SQLite: accounts, competition, recruitment and moderation',async 
   assert.match(await (await status('/rankings',200)).text(),/20 points/);
  });
  await t.test('squad request duplicates and approval capacity',async()=>{
+  assert.match(await (await status('/squads',200,null,a)).text(),/action="\/squads"/);
   await status('/squads',303,{name:'Fire Team',description:'For competitive matches',language:'Hindi',mode:'Duo',capacity:2},a);sid=dbid('squads','name','Fire Team');
   await status(`/squads/${sid}/request`,303,{},b);await status(`/squads/${sid}/request`,409,{},b);await status(`/squads/${sid}/request`,303,{},c);
   await status(`/squads/${sid}/approve`,403,{player:dbid('users','handle','charlie')},b);
   await status(`/squads/${sid}/approve`,303,{player:dbid('users','handle','bravo')},a);
   await status(`/squads/${sid}/approve`,409,{player:dbid('users','handle','charlie')},a);
   await status(`/squads/${sid}`,200,null,a);await status(`/squads/${sid}`,200);
+ });
+ await t.test('one owned squad per player, concurrent creates and legacy owners',async()=>{
+  const second={name:'Second Team',description:'Another roster',language:'English',mode:'Squad',capacity:4};
+  const mine=await (await status('/squads',200,null,a)).text();
+  assert.ok(!mine.includes('action="/squads"'));assert.ok(!mine.includes('>Create squad</button>'));
+  assert.match(mine,/id="my-squad"/);assert.match(mine,/Delete it from its settings before creating a new one/);assert.ok(mine.includes(`/squads/${sid}`));
+  const blocked=await status('/squads',409,second,a);assert.match(await blocked.text(),/Delete your current squad before creating a new one/);
+  assert.equal(db.prepare('SELECT count(*) n FROM squads WHERE owner=?').get(dbid('users','handle','alpha')).n,1);
+  const race=await Promise.all([req('/squads',{...second,name:'Charlie One'},c),req('/squads',{...second,name:'Charlie Two'},c)]);
+  assert.deepEqual(race.map(x=>x.status).sort(),[303,409]);
+  const cid=dbid('users','handle','charlie');assert.equal(db.prepare('SELECT count(*) n FROM squads WHERE owner=?').get(cid).n,1);
+  db.prepare("INSERT INTO squads(id,owner,name,description,language,mode,capacity) VALUES('legacy-squad',?,'Legacy Squad','Old roster','English','Duo',2)").run(cid);
+  const legacy=await (await status('/squads',200,null,c)).text();
+  assert.ok(!legacy.includes('action="/squads"'));assert.match(legacy,/Delete your existing squads/);assert.ok(legacy.includes('/squads/legacy-squad'));
+  await status('/squads',409,{...second,name:'Third Team'},c);
+ });
+ await t.test('squad deletion permissions, confirmation, cleanup and recreation',async()=>{
+  const ownerPage=await (await status(`/squads/${sid}`,200,null,a)).text();
+  assert.ok(ownerPage.includes(`action="/squads/${sid}/delete"`));assert.match(ownerPage,/Delete squad/);
+  const memberPage=await (await status(`/squads/${sid}`,200,null,b)).text();assert.ok(!memberPage.includes(`/squads/${sid}/delete`));
+  await status(`/squads/${sid}/delete`,403,{confirm:'yes'},b);
+  await status(`/squads/${sid}/delete`,400,{},a);await status(`/squads/${sid}/leave`,400,{},a);
+  assert.equal(db.prepare('SELECT count(*) n FROM members WHERE sid=?').get(sid).n,3);
+  const gone=await status(`/squads/${sid}/delete`,303,{confirm:'yes'},a);assert.equal(gone.headers.get('location'),'/squads?deleted=1');
+  assert.equal(db.prepare('SELECT count(*) n FROM squads WHERE id=?').get(sid).n,0);
+  assert.equal(db.prepare('SELECT count(*) n FROM members WHERE sid=?').get(sid).n,0);
+  assert.equal(db.prepare('SELECT count(*) n FROM squads WHERE id=?').get('legacy-squad').n,1);
+  assert.ok(db.prepare("SELECT 1 FROM audit WHERE action='delete squad' AND target=?").get(sid));
+  await status(`/squads/${sid}`,404);await status('/report',400,{target:`squad:${sid}`,reason:'Deleted squad'},b);
+  const restored=await (await status('/squads?deleted=1',200,null,a)).text();
+  assert.match(restored,/Squad deleted/);assert.ok(restored.includes('action="/squads"'));
+  await status('/squads',303,{name:'Phoenix Team',description:'Fresh start',language:'Hindi',mode:'Squad',capacity:4},a);
+  assert.equal(db.prepare('SELECT count(*) n FROM squads WHERE owner=?').get(dbid('users','handle','alpha')).n,1);
  });
  await t.test('post escaping, duplicate reports and staff-only moderation',async()=>{
   await status('/community',303,{body:'<script>not markup</script>'},a);const post=db.prepare('SELECT id FROM posts').get().id;

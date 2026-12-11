@@ -32,4 +32,17 @@ test('PostgreSQL migration and server routes under the restricted database role'
  assert.match(await (await request(path,undefined,player)).text(),/You are registered/);
  assert.equal((await request('/players/player')).status,200);
  assert.equal((await request('/community',{body:'Hello arena'},player)).status,303);
+ const squadForm={name:'PG Squad',description:'Postgres roster',language:'English',mode:'Squad',capacity:4};
+ const created=await request('/squads',squadForm,player);assert.equal(created.status,303);
+ const squadPath=created.headers.get('location').split('?')[0];
+ assert.equal((await request('/squads',{...squadForm,name:'Second PG Squad'},player)).status,409);
+ const listing=await (await request('/squads',undefined,player)).text();
+ assert.ok(!listing.includes('action="/squads"'));assert.match(listing,/Delete it from its settings before creating a new one/);
+ assert.equal((await request(squadPath+'/delete',{},player)).status,400);
+ assert.equal((await request(squadPath+'/delete',{confirm:'yes'},organizer)).status,403);
+ const removed=await request(squadPath+'/delete',{confirm:'yes'},player);
+ assert.equal(removed.status,303);assert.equal(removed.headers.get('location'),'/squads?deleted=1');
+ assert.equal((await request(squadPath)).status,404);
+ assert.match(await (await request('/squads',undefined,player)).text(),/action="\/squads"/);
+ assert.equal((await request('/squads',{...squadForm,name:'Replacement PG Squad'},player)).status,303);
 });

@@ -263,11 +263,22 @@
     }, 6000);
   }
 
-  /* ----- Confirm destructive inline actions ----- */
+  /* ----- Confirm destructive actions ----- */
   document.addEventListener('click', function (e) {
     var btn = e.target.closest ? e.target.closest('button.danger, .btn-sm.danger') : null;
-    if (!btn || btn.closest('form.inline') === null) return;
+    if (!btn) return;
+    var form = btn.closest('form');
+    if (!form) return;
     var label = (btn.textContent || '').toLowerCase();
+    if (form.classList.contains('danger') && /delete squad/.test(label)) {
+      var box = form.querySelector('input[name="confirm"]');
+      if (box && !box.checked) return; // let native required validation prompt first
+      if (!window.confirm('Permanently delete this squad? All members and pending requests will be removed. This cannot be undone.')) {
+        e.preventDefault();
+      }
+      return;
+    }
+    if (!form.classList.contains('inline')) return;
     if (/leave|remove|reject|cancel registration/.test(label) && !window.confirm('Are you sure? This action cannot be undone.')) {
       e.preventDefault();
     }

@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS results(mid TEXT REFERENCES matches(id),uid TEXT REFE
 CREATE INDEX IF NOT EXISTS tournaments_owner ON tournaments(owner,created);
 CREATE INDEX IF NOT EXISTS tournaments_public ON tournaments(status,starts);
 CREATE INDEX IF NOT EXISTS registrations_user ON registrations(uid);
+CREATE INDEX IF NOT EXISTS squads_owner ON squads(owner);
 CREATE INDEX IF NOT EXISTS matches_tournament ON matches(tid);
 CREATE INDEX IF NOT EXISTS posts_recent ON posts(hidden,created);
 CREATE UNIQUE INDEX IF NOT EXISTS tournaments_code ON tournaments(code);
