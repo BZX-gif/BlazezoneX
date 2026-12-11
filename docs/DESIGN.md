@@ -70,14 +70,14 @@ Phone layouts art-direct the same image rather than shrinking desktop: the full 
 
 ## Verification — 2026-12-11
 
-Automated headless Chromium 158 QA covered **65 route/viewport audits** plus real role-based interactions:
+Automated headless Chromium 158 QA covered **65 Circuit OS route/viewport audits**, expanded to **99 audits** for the Competitor Toolkit release plus real role-based interactions:
 
 - Viewports: **320, 375, 430, 768, 1024, 1366, and 1920px**.
 - Public routes: home, tournaments, SquadLink, rankings, community, signup, network/guidelines, and Squad tournament detail; additional desktop/mobile captures covered login, joined detail, player dashboard, organizer workspace, host control room, and admin console.
 - Assertions on every audit: no document horizontal overflow, no duplicate IDs, and no unlabelled visible form controls. Full-page media checks verified responsive image decoding and local variable-font loading.
 - Interactions: mobile drawer and Escape, **same-document** SPA navigation with theme/ARIA synchronization, signup organizer fields, password reveal, Duo filtering, `WEEKND` code redirect, keyboard credential copy, official Solo/Duo/Squad/random format switching, and cancellation disclosure.
 - Security: anonymous and authenticated non-joined (`rising@example.demo`) responses contained zero occurrences of `BZX-WW2`; joined Mystic Ghosts player `venom@example.demo` could read/copy it, while host controls remained owner-only.
-- Result: **zero browser console errors / uncaught page errors**. All **30 Node TAP tests**, syntax lint, and `git diff --check` pass.
+- Result: **zero browser console errors / uncaught page errors**. All **34 Node TAP tests**, syntax lint, and `git diff --check` pass.
 
 ### Visual-test harness notes
 
@@ -89,11 +89,18 @@ Offscreen sections intentionally use `content-visibility: auto`. Full-page captu
 
 | Route | p50 | p95 | DB messages / request |
 | --- | ---: | ---: | ---: |
-| `/` | 36.8 ms | 41.5 ms | 7 |
-| `/tournaments` | 26.7 ms | 30.4 ms | 1 |
-| `/tournaments/:id` | 29.5 ms | 34.2 ms | 8 |
-| `/squads` | 24.6 ms | 26.9 ms | 2 |
-| `/rankings` | 29.4 ms | 32.9 ms | 1 |
-| `/community` | 25.4 ms | 27.5 ms | 1 |
+| `/` | 38.9 ms | 44.0 ms | 7 |
+| `/tournaments` | 29.5 ms | 35.0 ms | 1 |
+| `/tournaments/:id` | 30.5 ms | 31.6 ms | 8 |
+| `/squads` | 27.8 ms | 28.9 ms | 2 |
+| `/rankings` | 31.0 ms | 32.7 ms | 1 |
+| `/community` | 25.5 ms | 28.1 ms | 1 |
 
-Warm uncached SQLite p50 is 1.9–5.5ms across public routes; 80 mixed concurrent SQLite requests completed in 300ms (267 req/s). The home page still performs the same seven parallel reads as the pre-redesign optimized baseline.
+Warm uncached SQLite p50 is 2.0–6.6ms across public routes; 80 mixed concurrent SQLite requests completed in 266ms (300 req/s). The home page still performs the same seven parallel reads as the pre-redesign optimized baseline.
+
+
+## Toolkit browser extension
+
+The shared Circuit OS header now carries a compact command-search trigger (`Ctrl/Cmd+K`) and an optional Example Lab trigger; SPA swaps synchronize both and close the search dialog. At ≤480px the wordmark text hides while the BX emblem remains, preventing account/navigation collisions at 390px. Toolkit tables, comparison boards, save/share/download bars and roster filters use bounded scroll containers rather than page overflow. Temporary examples are never lazy-hidden by the general landing-page `content-visibility` rule, so long phone pages render their Lab normally. Fragment navigation is intentionally instant: smooth scrolling through lazy sections replaced their intrinsic-size placeholders mid-animation and moved the destination. A 44px target margin accounts for sticky tournament tabs in addition to the root header scroll padding.
+
+The 99-audit matrix covers 320/375/390/768/1366px across public, player, host and admin routes, including search, comparison, saved dashboard state, event ICS, organizer CSV/import and Example Lab computed visibility. It also verifies that no neighboring dashboard CTA intercepts another link's pointer target.

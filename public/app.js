@@ -77,7 +77,7 @@
   }
 
   function isDocLink(a) {
-    if (!a || !a.href || a.target === '_blank' || a.hasAttribute('download')) return null;
+    if (!a || !a.href || a.target === '_blank' || a.hasAttribute('download') || a.hasAttribute('data-search-open')) return null;
     var href = a.getAttribute('href') || '';
     if (!href || href.charAt(0) === '#' || href.indexOf('mailto:') === 0) return null;
     var url;
@@ -116,6 +116,9 @@
       if (metaDesc && nextDesc) metaDesc.setAttribute('content', nextDesc.getAttribute('content') || '');
       var liveAccount = document.querySelector('.account'), nextAccount = doc.querySelector('.account');
       if (liveAccount && nextAccount) liveAccount.innerHTML = nextAccount.innerHTML;
+      var liveTools = document.querySelector('.header-tools'), nextTools = doc.querySelector('.header-tools');
+      if (liveTools && nextTools) liveTools.innerHTML = nextTools.innerHTML;
+      if (searchDialog && searchDialog.open) searchDialog.close();
       syncRoleFields(main);
       syncFormatPickers(main);
       var live = document.querySelectorAll('.site-nav a[href]');
@@ -165,6 +168,140 @@
   document.addEventListener('change', function (e) {
     if (e.target && e.target.matches && e.target.matches('select[name=role]')) syncRoleFields(e.target.form || document);
   });
+
+  /* ----- Network command search (Ctrl/Command + K) ----- */
+  var searchDialog = document.getElementById('search-dialog');
+  var searchInput = document.getElementById('command-q');
+  var searchResults = searchDialog && searchDialog.querySelector('[data-search-results]');
+  var initialSearchMarkup = searchResults ? searchResults.innerHTML : '';
+  var searchTimer = null, searchSequence = 0, searchAbort = null;
+
+  function openSearch() {
+    if (!searchDialog) { location.href = '/search'; return; }
+    if (header) header.removeAttribute('data-nav');
+    if (!searchDialog.open) {
+      if (typeof searchDialog.showModal === 'function') searchDialog.showModal();
+      else searchDialog.setAttribute('open', '');
+    }
+    if (searchInput) { searchInput.focus(); searchInput.select(); }
+  }
+  function closeSearch() {
+    if (!searchDialog) return;
+    if (typeof searchDialog.close === 'function') searchDialog.close();
+    else searchDialog.removeAttribute('open');
+  }
+  function makeSearchLink(item) {
+    var a = document.createElement('a');
+    a.className = 'instant-result';
+    a.href = item.url;
+    var copy = document.createElement('span');
+    var title = document.createElement('b'), meta = document.createElement('small');
+    title.textContent = item.title; meta.textContent = item.meta;
+    copy.appendChild(title); copy.appendChild(meta); a.appendChild(copy);
+    if (item.badge) { var badge = document.createElement('em'); badge.textContent = item.badge; a.appendChild(badge); }
+    return a;
+  }
+  function renderInstant(data) {
+    if (!searchResults) return;
+    searchResults.textContent = '';
+    var labels = { tournaments: 'Tournaments', squads: 'Squads', players: 'Players', organizers: 'Organizers', guides: 'Guides & tools' };
+    var count = 0;
+    Object.keys(labels).forEach(function (kind) {
+      var rows = data.groups && data.groups[kind];
+      if (!rows || !rows.length) return;
+      var section = document.createElement('section'), heading = document.createElement('h3');
+      heading.textContent = labels[kind]; section.appendChild(heading);
+      rows.forEach(function (item) { section.appendChild(makeSearchLink(item)); count++; });
+      searchResults.appendChild(section);
+    });
+    if (!count) {
+      var empty = document.createElement('p'); empty.className = 'search-hint';
+      empty.textContent = 'No public matches. Press Enter to try the full search or check the spelling.';
+      searchResults.appendChild(empty);
+    } else {
+      var all = document.createElement('a'); all.className = 'instant-all';
+      all.href = '/search?q=' + encodeURIComponent(data.q); all.textContent = 'See all results for “' + data.q + '” →';
+      searchResults.appendChild(all);
+    }
+  }
+  function runInstantSearch() {
+    if (!searchInput || !searchResults || !window.fetch) return;
+    var q = searchInput.value.trim();
+    if (searchAbort) searchAbort.abort();
+    if (q.length < 2) { searchResults.innerHTML = initialSearchMarkup; return; }
+    var sequence = ++searchSequence;
+    searchAbort = window.AbortController ? new AbortController() : null;
+    searchResults.innerHTML = '<p class="search-hint">Searching the public network…</p>';
+    fetch('/api/search?q=' + encodeURIComponent(q), { credentials: 'same-origin', signal: searchAbort ? searchAbort.signal : undefined })
+      .then(function (res) { if (!res.ok) throw new Error('search'); return res.json(); })
+      .then(function (data) { if (sequence === searchSequence && searchInput.value.trim() === data.q) renderInstant(data); })
+      .catch(function (err) {
+        if (err && err.name === 'AbortError') return;
+        if (sequence === searchSequence) searchResults.innerHTML = '<p class="search-hint">Instant search is unavailable. Press Enter for full search.</p>';
+      });
+  }
+  document.addEventListener('click', function (e) {
+    var opener = e.target.closest ? e.target.closest('[data-search-open]') : null;
+    if (opener) { e.preventDefault(); openSearch(); return; }
+    if (e.target.closest && e.target.closest('[data-search-close]')) { e.preventDefault(); closeSearch(); return; }
+    if (searchDialog && e.target === searchDialog) {
+      var rect = searchDialog.getBoundingClientRect();
+      if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) closeSearch();
+    }
+    if (searchDialog && e.target.closest && e.target.closest('.instant-results a')) closeSearch();
+  });
+  document.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && String(e.key).toLowerCase() === 'k') { e.preventDefault(); openSearch(); }
+  });
+  if (searchInput) searchInput.addEventListener('input', function () { clearTimeout(searchTimer); searchTimer = setTimeout(runInstantSearch, 160); });
+
+  /* ----- Native share with credential-free clipboard fallback ----- */
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text);
+    return new Promise(function (resolve) {
+      var ta = document.createElement('textarea'); ta.value = text;
+      ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); } catch (err) {}
+      document.body.removeChild(ta); resolve();
+    });
+  }
+  document.addEventListener('click', function (e) {
+    var btn = e.target.closest ? e.target.closest('[data-share-path]') : null;
+    if (!btn) return;
+    var path = btn.getAttribute('data-share-path') || '';
+    if (path.charAt(0) !== '/' || path.charAt(1) === '/') return;
+    var url = location.origin + path, title = btn.getAttribute('data-share-title') || document.title;
+    var label = btn.querySelector('span'), original = label ? label.textContent : '';
+    var done = function (message) { if (label) { label.textContent = message; setTimeout(function () { label.textContent = original; }, 1800); } };
+    if (navigator.share) navigator.share({ title: title, text: title + ' on BlazeZoneX', url: url }).then(function () { done('Shared'); }, function (err) { if (!err || err.name !== 'AbortError') copyText(url).then(function () { done('Link copied'); }); });
+    else copyText(url).then(function () { done('Link copied'); }, function () { done('Copy unavailable'); });
+  });
+
+  /* ----- Temporary Example Lab: prefill for review only, never submit ----- */
+  document.addEventListener('click', function (e) {
+    var btn = e.target.closest ? e.target.closest('[data-example-target]') : null;
+    if (btn) {
+      var target = null;
+      try { target = main && main.querySelector(btn.getAttribute('data-example-target')); } catch (err) {}
+      var valid = target && !target.closest('.example-lab') && !target.disabled && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) && !/^(hidden|password|file|submit|button|checkbox|radio)$/.test(target.type || '');
+      if (!valid) { announceExample(btn, 'Open or sign in to the real form on this page before using this template.'); return; }
+      var closed = target.closest('details:not([open])'); if (closed) closed.open = true;
+      target.value = btn.getAttribute('data-example-value') || '';
+      target.dispatchEvent(new Event('input', { bubbles: true }));
+      target.dispatchEvent(new Event('change', { bubbles: true }));
+      target.focus(); target.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
+      announceExample(btn, 'Example inserted into the real form. Replace every sample detail, review, then submit only when ready.');
+      return;
+    }
+    var jump = e.target.closest ? e.target.closest('a[href="#example-lab"]') : null;
+    if (jump) { var lab = document.querySelector('.example-lab details'); if (lab) lab.open = true; }
+  });
+  function announceExample(btn, message) {
+    var lab = btn.closest('.example-lab'); if (!lab) return;
+    var status = lab.querySelector('[data-example-status]');
+    if (!status) { status = document.createElement('p'); status.className = 'example-status'; status.setAttribute('role', 'status'); status.setAttribute('data-example-status', ''); lab.querySelector('.example-body').appendChild(status); }
+    status.textContent = message;
+  }
 
   /* ----- Official tournament format summary (Solo / Duo / Squad) ----- */
   var FORMAT_COPY = {

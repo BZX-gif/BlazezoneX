@@ -1,6 +1,6 @@
 # BlazeZoneX
 
-An independent Free Fire tournament and community platform with the multi-color **Circuit OS** visual identity: official custom-room tournaments, joined-only Room ID & password delivery, host-submitted Solo / Duo / Squad leaderboards, squads and community. The server renders fast, dependency-free HTML over SQLite locally or private-schema Supabase Postgres in deployment. No entry fees, wallets or fabricated activity.
+An independent Free Fire tournament and community platform with the multi-color **Circuit OS** visual identity: official custom-room tournaments, joined-only Room ID & password delivery, host-submitted Solo / Duo / Squad leaderboards, role-filtered squads, global search, saved-event calendars, CSV results/host sheets, head-to-head player comparison and community. The server renders fast, dependency-free HTML over SQLite locally or private-schema Supabase Postgres in deployment. No entry fees, wallets or fabricated activity.
 
 ## Start locally
 
@@ -26,6 +26,22 @@ To review the product with realistic sample content (approved hosts, a pending a
 - `shadow@example.demo` / `arjun@example.demo` — joined players
 - `venom@example.demo` — joined Mystic Ghosts player (`demo-cup-4` / `WEEKND` room-access verification)
 
+## Competitor Toolkit & SquadLink recruitment
+
+- **Global search**: `/search` and `Ctrl/Cmd+K` search public published/live/completed tournaments, squads, players, approved organizers and static help guides. Instant results come from `/api/search`; private events, drafts and unapproved hosts are excluded. SQL matching is literal and case-insensitive on both SQLite and Postgres (`%` and `_` are not wildcards).
+- **Saved events & calendars**: signed-in players save/unsave public events from tournament cards/pages and review them in `/dashboard`. `/calendar.ics` is a private, no-store personal feed of joined, hosted and public saved events; `/tournaments/:id/calendar.ics` exports one event's matches (or the event window) without Room IDs/passwords. Private event saves/calendars return 404 unless the requester is joined or is the owner/staff.
+- **Exports**: every scored public event has `standings.csv`; `/rankings/export.csv` exports the official format-aware player standings (up to 50 rows), and `/squads/:id/roster.csv` exports its roster. Hosts alone can download `/tournaments/:id/sheet.csv` (an exact roster template) or `template.csv` and upload a CSV via `/tournaments/:id/import`. Host exports include entrants even before scores exist. Formula cells are neutralized, and Room IDs, passwords and emails are never exported.
+- **Bulk host sheets**: choose an existing started match (or the next due one), paste/download a CSV, and import it. The parser accepts the exact template, BOM-prefixed files, `Winner`/`1st` finishes and an official Free Fire point string. Rows are validated against that match's registered entrants/named teams and scoring rules, then replace **only that match's** scores in the existing audited transaction. Any invalid row returns 400 and rolls the entire import back. Empty roster tails in team sheets are allowed; invented handles, duplicates, bad finishes and negative eliminations are not.
+- **Career & comparison**: player profiles include circuit totals, best/worst finish and per-tournament history. `/rankings?compare=handle-a,handle-b&format=Solo` compares two public player careers (points, eliminations, scored matches, average and public events), always Solo-only so team placement is not multiplied by roster size.
+- **SquadLink**: squad owners can set a needed in-game role and scrim/play schedule; `/squads?role=…&time=…&language=…&mode=…&recruiting=1` filters them. Full squads never advertise recruiting even if the flag was left on.
+
+### Temporary Example Lab — single switch for removal
+
+Pages currently include clearly labelled **`SAMPLE · NOT LIVE DATA`** examples (and a host bulk-score copy/paste sheet) so the toolkit is easy to evaluate. All samples live centrally in **`lib/examples.mjs`** and are injected by the shared `layout()` shell—no real account, ranking or Room credential is involved, and sample buttons never submit real forms.
+
+- **Disable everywhere immediately**: set **`SHOW_EXAMPLES=0`** in the environment (documented in `.env.example`). The header trigger and every page's Example Lab disappear; all real toolkit features remain.
+- **Permanent removal**: remove `lib/examples.mjs`, its import/call in `server.mjs`, the Examples trigger in `layout()`, the `[data-example-target]` prefill handler in `public/app.js`, and the `.example-*` rules in `public/style.css`. A regression test verifies `SHOW_EXAMPLES=0` across every route family.
+
 ## Circuit OS visual identity
 
 The complete product—not only the landing page—uses an original electric-violet × laser-cyan × chartreuse-volt × ember/gold design system:
@@ -36,7 +52,7 @@ The complete product—not only the landing page—uses an original electric-vio
 - Purpose-built player headquarters, organizer command center, host lifecycle/match controls, scoring sheets, and admin approval/moderation workspaces.
 - Deliberate phone compositions (not scaled-down desktop), a no-JS 320px navigation fallback, reduced-motion support, visible keyboard focus, native keyboard-copy buttons, bounded scrolling tables, and synchronized SPA route themes.
 
-See **[docs/DESIGN.md](docs/DESIGN.md)** for tokens, page architecture, asset weights, accessibility details, the 65-audit browser matrix, and visual-test harness notes.
+See **[docs/DESIGN.md](docs/DESIGN.md)** for tokens, page architecture, asset weights, accessibility details, the 99-audit browser matrix, and visual-test harness notes.
 
 ## Performance
 
@@ -51,4 +67,4 @@ Reproduce the numbers with `npm run bench` (400 users, 150 tournaments, ~10.8k r
 
 ## Quality & deployment
 
-Run `npm run lint` for syntax checks across the server, `lib/`, client script, seeder and tests, and `npm test` for 30 real HTTP/SQLite/Postgres (PGlite) integration tests. The redesign was additionally verified in Chromium across 320–1920px with 65 overflow/accessibility audits, real player/organizer/admin workflows, room-secrecy checks, and zero console errors (details in `docs/DESIGN.md`). For durable Vercel deployment, apply the Postgres migration chain — including `202612110001_tournament_management.sql` and `202612110002_performance_indexes.sql` — **before** deploying code; see [Supabase deployment](docs/SUPABASE.md) and [delivery notes](docs/DELIVERY.md).
+Run `npm run lint` for syntax checks across the server, `lib/`, client script, seeder and tests, and `npm test` for 34 real HTTP/SQLite/Postgres (PGlite) integration tests across 8 files. The redesign was additionally verified in Chromium across 320–1920px with 99 overflow/accessibility audits, real player/organizer/admin workflows, room-secrecy checks, and zero console errors (details in `docs/DESIGN.md`). For durable Vercel deployment, apply the Postgres migration chain — including `202612110001_tournament_management.sql`, `202612110002_performance_indexes.sql` and `202612110003_competitor_toolkit.sql` — **before** deploying code; see [Supabase deployment](docs/SUPABASE.md) and [delivery notes](docs/DELIVERY.md).

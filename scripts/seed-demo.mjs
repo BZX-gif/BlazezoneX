@@ -34,6 +34,7 @@ async function seed(){
   run("DELETE FROM team_members WHERE tid LIKE 'demo-%' OR team_id LIKE 'demo-%' OR uid LIKE 'demo-%'");
   run("DELETE FROM teams WHERE tid LIKE 'demo-%' OR id LIKE 'demo-%'");
   run("DELETE FROM registrations WHERE tid LIKE 'demo-%' OR uid LIKE 'demo-%'");
+  run("DELETE FROM saved_tournaments WHERE tid LIKE 'demo-%' OR uid LIKE 'demo-%'");
   run("DELETE FROM organizer_requests WHERE id LIKE 'demo-%' OR uid LIKE 'demo-%'");
   run("UPDATE organizer_requests SET reviewer=NULL WHERE reviewer LIKE 'demo-%'");
   run("UPDATE results SET submitter=NULL WHERE submitter LIKE 'demo-%'");
@@ -224,9 +225,9 @@ async function seed(){
   teamSheet('demo-match-7','demo-cup-6',5,5,[0,0],'demo-user-raven');
 
   // Squads + members (one owned squad per captain).
-  const squad=(id,owner,name,description,language,mode,capacity,recruiting)=>run('INSERT INTO squads VALUES(?,?,?,?,?,?,?,?)',id,owner,name,description,language,mode,capacity,recruiting);
+  const squad=(id,owner,name,description,language,mode,capacity,recruiting)=>run('INSERT INTO squads(id,owner,name,description,language,mode,capacity,recruiting,looking_for,play_time) VALUES(?,?,?,?,?,?,?,?,?,?)',id,owner,name,description,language,mode,capacity,recruiting,name==='Jaipur Phoenix'?'Support':name==='CrownReign Academy'?'IGL':'Flex',mode==='Duo'?'Fri / Sun · 21:00 IST':'Mon–Thu · 20:30 IST');
   const member=(sid,uid,status='member',invited=0)=>run('INSERT INTO members(sid,uid,status,invited) VALUES(?,?,?,?)',sid,uid,status,invited);
-  squad('demo-squad-1','demo-user-shadow','Jaipur Phoenix','Conqueror-grind squad from Jaipur. We scrim four nights a week and play every community cup. Looking for a disciplined fifth.','Hindi / English','Squad',6,1);
+  squad('demo-squad-1','demo-user-shadow','Jaipur Phoenix','Conqueror-grind squad from Jaipur. We scrim four nights a week and play every community cup. Looking for a disciplined fifth (substitute / scrim rotation).','Hindi / English','Squad',6,1);
   member('demo-squad-1','demo-user-shadow');member('demo-squad-1','demo-user-arjun');member('demo-squad-1','demo-user-silent');member('demo-squad-1','demo-user-noor');
   squad('demo-squad-2','demo-user-venom','CrownReign Academy','Academy roster for rising duos. Coaching, VOD reviews and a real shot at competitive brackets.','English','Duo',6,1);
   member('demo-squad-2','demo-user-venom');member('demo-squad-2','demo-user-head');
