@@ -45,5 +45,5 @@ CREATE INDEX IF NOT EXISTS members_user_status ON members(uid,status);
 CREATE INDEX IF NOT EXISTS results_user ON results(uid,score);
 CREATE INDEX IF NOT EXISTS reports_open ON reports(resolved,id);
 CREATE INDEX IF NOT EXISTS audit_recent ON audit(created DESC);
-CREATE INDEX IF NOT EXISTS users_free_agents ON users(created DESC,handle) WHERE role='player' AND lft=1;
+CREATE INDEX IF NOT EXISTS users_free_agents ON users(created DESC,handle) WHERE role IN ('player','admin') AND lft=1;
 CREATE INDEX IF NOT EXISTS users_approved_orgs ON users(created DESC,id) WHERE org_status='approved';

@@ -26,11 +26,14 @@ test('HTTP and SQLite: accounts, competition, recruitment and moderation',async 
  });
  await t.test('signup, login, logout, private profile fields',async()=>{
   organizer=await signup('organizer','organizer');db.prepare("UPDATE users SET org_status='approved' WHERE handle='organizer'").run();
-  const singlePlayerHome=await (await status('/',200)).text();
-  assert.match(singlePlayerHome,/<b>1 player<\/b> already in the arena/);
-  assert.match(singlePlayerHome,/<span>Registered player<\/span>/);
-  assert.doesNotMatch(singlePlayerHome,/1 players/);
+  // A host-only organizer is not a competitive player, so the public player statistic stays empty.
+  const hostOnlyHome=await (await status('/',200)).text();
+  assert.match(hostOnlyHome,/<b>0 players<\/b> already in the arena/);
   a=await signup('alpha');b=await signup('bravo');c=await signup('charlie');
+  const singlePlayerHome=await (await status('/',200)).text();
+  assert.match(singlePlayerHome,/<b>3 players<\/b> already in the arena/);
+  assert.match(singlePlayerHome,/<span>Registered players<\/span>/);
+  assert.doesNotMatch(singlePlayerHome,/1 players/);
   const pub=await (await status('/players/alpha',200)).text();assert.ok(!pub.includes('alpha@example.org'));
   await status('/admin',403,null,a);await status('/logout',303,{},a);await status('/dashboard',303,null,a);
   await status('/login',401,{email:'alpha@example.org',password:'a wrong test password'});
