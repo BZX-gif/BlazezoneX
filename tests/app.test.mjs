@@ -13,6 +13,9 @@ test('HTTP and SQLite: accounts, competition, recruitment and moderation',async 
  let organizer,a,b,c,tid,sid,mid;
  await t.test('public routes and access controls',async()=>{
   for(const page of ['/','/tournaments','/squads','/rankings','/community','/info/privacy'])await status(page,200);
+  const shell=await status('/',200);
+  assert.match(shell.headers.get('content-security-policy'),/default-src 'none'/);
+  assert.match(shell.headers.get('content-security-policy'),/connect-src 'self'/,'same-origin SPA prefetch/navigation must be allowed');
   assert.equal((await status('/admin',303)).headers.get('location'),'/login');
   await status('/signup',403,{},'',{origin:'https://example.org'});
   await status('/signup',400,{role:'admin',name:'staff',handle:'staff',email:'staff@example.org',password:'a proper test password'});
@@ -122,6 +125,9 @@ test('HTTP and SQLite: accounts, competition, recruitment and moderation',async 
   await status('/tournaments',409,{...draft,title:'Over daily quota'},organizer);
   await status('/profile',303,{name:'Renamed Contact',org_name:'Forged Org'},organizer);
   assert.equal(db.prepare("SELECT org_name FROM users WHERE handle='organizer'").get().org_name,'Alpha Esports');
+  const home=await (await status('/',200)).text();
+  assert.match(home,/Hosted by <b>Alpha Esports<\/b>/);
+  assert.doesNotMatch(home,/Hosted by <b>Renamed Contact<\/b>/);
   const ws=await (await status('/organizer',200,null,organizer)).text();
   assert.match(ws,/Alpha Esports/);assert.match(ws,/can never be changed/i);assert.match(ws,/Daily creation limit reached/);
  });

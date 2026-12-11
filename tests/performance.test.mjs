@@ -67,7 +67,13 @@ test('deployment pool keeps warm connections, hardened startup search_path and s
 });
 
 test('responsive AVIF/WebP assets are versioned, immutable and far smaller than source JPEGs',()=>{
- const {assets,picture,decorative}=loadAssets();
+ const {assets,picture,decorative,version}=loadAssets();
+ for(const file of ['fonts/space-grotesk-var.woff2','fonts/inter-var.woff2']){
+  const font=assets.get('/'+file);
+  assert.equal(font?.mime,'font/woff2');
+  assert.ok(font.body.length>10000);
+  assert.match(version(file),/^[a-f0-9]{10}$/);
+ }
  const jpg=assets.get('/arena.jpg'),avif=[...assets.keys()].filter(k=>/^\/arena-\d+\.avif$/.test(k)).map(k=>assets.get(k));
  assert.equal(avif.length,3);
  for(const variant of avif)assert.ok(variant.body.length<jpg.body.length*0.6,`${variant.body.length} should be much smaller than JPEG`);
@@ -150,13 +156,30 @@ test('gzip dynamic HTML round-trips and HEAD/asset caching stay intact',async()=
  await withApp({},async origin=>{
   const res=await fetch(origin+'/login',{headers:{'accept-encoding':'gzip'}});
   assert.equal(res.headers.get('content-encoding'),'gzip');
-  assert.match(await res.text(),/Welcome back/);
+  const loginHtml=await res.text();
+  assert.match(loginHtml,/Welcome back/);
   const {version}=loadAssets();
+  for(const file of ['fonts/space-grotesk-var.woff2','fonts/inter-var.woff2']){
+   const url=`/fonts/${file.split('/').pop()}?v=${version(file)}`;
+   assert.ok(loginHtml.split(url).length>=3,`${file} preload and @font-face must share one versioned URL`);
+   const font=await fetch(origin+url,{headers:{'accept-encoding':'gzip, br'}});
+   assert.equal(font.status,200);
+   assert.equal(font.headers.get('content-type'),'font/woff2');
+   assert.equal(font.headers.get('cache-control'),'public, max-age=31536000, immutable');
+   assert.equal(font.headers.get('content-encoding'),null);
+  }
   const asset=await fetch(origin+`/app.js?v=${version('app.js')}`,{headers:{'accept-encoding':'br'}});
   assert.equal(asset.status,200);
   assert.equal(asset.headers.get('cache-control'),'public, max-age=31536000, immutable');
   assert.equal(asset.headers.get('content-encoding'),'br');
   const reval=await fetch(origin+`/app.js?v=${version('app.js')}`,{headers:{'if-none-match':asset.headers.get('etag')}});
   assert.equal(reval.status,304);
+  // Binary media is not precompressed: never label raw JPEG/WebP/AVIF bytes as gzip.
+  for(const path of ['/arena.jpg','/arena-1024.webp','/arena-1024.avif']){
+   const image=await fetch(origin+path,{headers:{'accept-encoding':'gzip, br'}});
+   assert.equal(image.status,200);
+   assert.equal(image.headers.get('content-encoding'),null,`${path} must not advertise a missing compressed body`);
+   assert.ok((await image.arrayBuffer()).byteLength>10000);
+  }
  });
 });

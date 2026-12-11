@@ -1,5 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <path fill="#070809" d="M0 0h32v22l-10 10H0z"/>
-  <path fill="#c9ff3d" d="M18.5 3 7 18h6.5l-1.5 11L25 14h-7z"/>
-  <path fill="none" stroke="#c9ff3d" stroke-width="1.4" d="M.7.7h30.6v21L21.8 31.3H.7z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="a" x1="12" y1="12" x2="52" y2="52" gradientUnits="userSpaceOnUse"><stop stop-color="#a678ff"/><stop offset=".55" stop-color="#665dff"/><stop offset="1" stop-color="#35d7ff"/></linearGradient>
+    <linearGradient id="b" x1="52" y1="12" x2="12" y2="52" gradientUnits="userSpaceOnUse"><stop stop-color="#ff8a68"/><stop offset=".48" stop-color="#c8ff4d"/><stop offset="1" stop-color="#35d7ff"/></linearGradient>
+    <linearGradient id="f" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse"><stop stop-color="#a678ff"/><stop offset=".5" stop-color="#35d7ff"/><stop offset="1" stop-color="#c8ff4d"/></linearGradient>
+  </defs>
+  <path d="M18 3h28l15 15v28L46 61H18L3 46V18Z" fill="#090d1b" stroke="url(#f)" stroke-width="2"/>
+  <path d="M15 15h12l22 34H37Z" fill="url(#a)"/>
+  <path d="M49 15H37L15 49h12Z" fill="url(#b)"/>
+  <path d="m32 24 8 8-8 8-8-8Z" fill="#090d1b"/>
+  <path d="m32 28 4.5 4-4.5 4-4.5-4Z" fill="#f6f8ff"/>
 </svg>
