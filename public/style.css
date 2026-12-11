@@ -260,6 +260,14 @@ main>.notice{margin:0}
   box-shadow:none;
 }
 .btn.ghost:hover,.button.ghost:hover{border-color:rgba(255,255,255,.32);color:var(--text);background:rgba(255,255,255,.05);box-shadow:none}
+.btn.danger,.button.danger{
+  background:transparent;border-color:var(--danger-line);color:var(--danger);
+  box-shadow:none;
+}
+.btn.danger:hover,.button.danger:hover{
+  background:var(--danger-soft);border-color:var(--danger);color:var(--danger);
+  filter:none;box-shadow:0 6px 18px rgba(255,106,94,.12);
+}
 .btn.block{width:100%}
 
 .btn-sm{
@@ -809,6 +817,17 @@ table.data{width:100%;border-collapse:collapse;min-width:460px}
 }
 .console h2{font-size:1.22rem}
 .console .form{max-width:640px}
+.danger-zone{
+  max-width:640px;
+  display:grid;gap:14px;
+  padding-top:22px;
+  border-top:1px solid var(--danger-line);
+}
+.danger-zone h3{font-size:1.02rem;margin-top:6px}
+.danger-zone .card-meta{margin-top:6px;line-height:1.55}
+form label.check{display:flex;align-items:center;gap:9px;font-size:.875rem;font-weight:500;letter-spacing:0;color:var(--text-2)}
+form label.check input{flex:none}
+.danger-zone .check{padding-bottom:0}
 
 /* ---------- Auth ---------- */
 .auth{
