@@ -1,15 +1,36 @@
 # Supabase Postgres on Vercel
 
-BlazeZoneX can use a private Supabase Postgres schema without exposing it through the Data API. The connected project's migration has been applied and checked: 11 tables, RLS enabled, and no anonymous schema access. On a different project, apply `supabase/migrations/202612090001_blazezonex.sql` once in a transaction, for example using the Supabase CLI. Do not rerun it on the initialized project. Keep `blazezonex` out of the Data API's exposed schemas.
+BlazeZoneX uses a private Supabase Postgres schema (`blazezonex`) without exposing it through the Data API. Keep `blazezonex` out of the Data API's exposed schemas. Anonymous and `authenticated` roles have no table access; only the dedicated server role (`bzx_app`, granted to the `bzx_web` login) can read or write.
 
-## Keeping the schema up to date
+## Migration chain (apply before deploying code)
 
-Deploying new code that queries new columns requires the matching migration to be applied **first** — otherwise every page returns an error. The full migration chain lives in `supabase/migrations/` and must be applied in filename order:
+Deploying code that queries new columns or tables requires the matching migration to be applied **first** — otherwise requests return errors. On a fresh project, apply every file in `supabase/migrations/` in filename order inside a transaction:
 
-1. `202612090001_blazezonex.sql` — base schema (tables, RLS, roles).
+1. `202612090001_blazezonex.sql` — base schema (tables, RLS, `bzx_app` role).
 2. `202612100001_blazezonex_discovery.sql` — tournament codes, private tournaments, squad invitations (`members.invited`), free agents (`users.lft`).
+3. `202612100002_blazezonex_creator_profiles.sql` — Free Fire UID, in-game role, optional Instagram and YouTube profile fields.
+4. `202612110001_tournament_management.sql` — official tournament management:
+   - `users.org_name` + `users.org_status` (`organizer_requests` queue; existing organizers backfilled to `org_name = name`, `org_status = 'locked'`).
+   - `tournaments.entry_type` (`Solo` backfilled to `'solo'`).
+   - `teams`, `team_members` (named Duo/Squad rosters and Open-for-random auto groups).
+   - `match_rooms` (host-sent Room ID/password, `sent`/`sent_at`, `scheduled`/`live`/`finished` state).
+   - `team_results` (one placement per Duo/Squad team + summed eliminations).
+   - `results.position DROP NOT NULL` so per-player elimination rows in team modes store `position = NULL` (official team finish lives once in `team_results`; Postgres `UNIQUE(mid, position)` permits multiple `NULL`s).
 
-On this project the chain is already applied (migration `blazezonex_discovery_codes` included). For future migrations, apply each new file once — via `supabase db push`, the Supabase CLI, or the SQL editor — then deploy. Every migration is written to be safe to run once (guarded `IF NOT EXISTS` / backfills), and the Postgres integration test in `npm test` executes the whole chain against a scratch database.
+On the connected project (`nugouqwioymytxfkqquk`), all four stages are **already applied** through the Supabase migration API under these recorded versions — do not rerun them:
+
+| Local file | Recorded live version | Name |
+| --- | --- | --- |
+| `202612090001_blazezonex.sql` | `20261209133331` | `blazezonex_private_database` |
+| `202612100001_blazezonex_discovery.sql` | `20261210172237` | `blazezonex_discovery_codes` |
+| `202612100002_blazezonex_creator_profiles.sql` | `20261210174812` | `blazezonex_creator_profiles` |
+| `202612110001_tournament_management.sql` | `20261211023956` | `blazezonex_tournament_management` |
+
+Post-apply verification on `2026-12-11`: 16 tables, RLS enabled on all 16, 5 new `app_access` policies and 20 `bzx_app` table privileges on the new tables, all 3 new columns present, `results.position` nullable (`YES`), existing user/tournament counts unchanged. On any **other** project, apply pending files once in order (the base file's `CREATE POLICY` statements are run-once) before deploying.
+
+The migration is additive and safe to run before the old build stops serving traffic: old columns keep their types and defaults, and dropping `NOT NULL` only relaxes `results.position`. `npm test` executes the entire chain from scratch against PGlite and exercises organizer approval, Solo and Duo scoring, joined-only credentials and hard deletes under `SET ROLE bzx_app`.
+
+## Provisioning and Vercel environment
 
 1. Using an authenticated administrator connection in `psql`, provision a dedicated login and set its password interactively (use a generated unique password). Do not use the `postgres` account for the website.
 
@@ -19,14 +40,21 @@ On this project the chain is already applied (migration `blazezonex_discovery_co
    \password bzx_web
    ```
 
-2. In the Supabase **Connect** panel copy the shared **Transaction pooler** connection details. Use the displayed pooler hostname and port and replace the pooler username `postgres.<project-ref>` with `bzx_web.<project-ref>`. URL-encode the password. The app requires TLS with certificate validation; omit URL `sslmode` and other `ssl*` options. If your Node runtime needs an additional trusted CA, configure its trust store; do not disable verification.
-3. In Vercel **Settings → Environment Variables**, set `DATABASE_URL` to that connection string as a server-side Production secret. Set `APP_ORIGIN` to `https://blazezonex.vercel.app` for that hostname (exact origin, no trailing slash). Use separate credentials and origin for any separate preview database. Do not put credentials in the repository or chat.
-4. Deploy the branch containing this adapter (or merge it into your production branch and redeploy) using Node.js 22.x or newer. Test signup, tournament creation and registration; verify the data survives a redeploy. Without `DATABASE_URL`, Vercel intentionally remains read-only.
+2. In the Supabase **Connect** panel copy the shared **Transaction pooler** connection details. Use the displayed pooler hostname and port and replace the pooler username `postgres.<project-ref>` with `bzx_web.<project-ref>`. URL-encode the password. The app requires TLS with certificate validation; omit URL `sslmode` and other `ssl*` options. If your Node runtime needs an additional trusted CA, configure `DATABASE_CA_CERT`; do not disable verification.
+3. In Vercel **Settings → Environment Variables**, set these as server-side Production variables (see `.env.example`):
+   - `DATABASE_URL` — the `bzx_web.<project-ref>` pooler connection string (secret).
+   - `APP_ORIGIN` — `https://blazezonex.vercel.app` (or your exact custom HTTPS origin, no trailing slash).
+   - `ADMIN_EMAIL` — comma-separated email allowlist for platform owner account(s), e.g. `you@yourdomain.com`. Only these accounts are promoted to `admin` on signup/login and can approve or revoke organizer hosting; never grant `admin` to ordinary organizers or moderators. Use separate credentials, origin and `ADMIN_EMAIL` for any separate preview database.
+   - `DATABASE_CA_CERT` — optional Production Config PEM if needed (below).
+   - `CROWNREIGN_VIDEO_ID` — optional 11-character YouTube video ID.
 
-The app still uses its own salted-password authentication and sessions, not Supabase Auth; password resets and email verification aren't included. The private schema's RLS blocks public roles and permits the dedicated server role. Per-player and organizer authorization remains in the app. A transaction-scoped advisory lock serializes quota and capacity check-and-write workflows across instances; rate limiting is still instance-local, so add edge controls before public signup. This setup starts with an empty Postgres database and does not copy any existing SQLite data.
+   Do not put credentials in the repository or chat.
+4. With the stage-4 migration already applied on the connected project, deploy using Node.js 22.x or newer. Smoke-test: owner login → `/admin`, organizer signup (optional YouTube, permanent name) → `/organizer` request → admin approval → create/publish → player join → host sends Room ID & password → non-joined visitor cannot see credentials while the joined player sees them on `/dashboard` and the event page → host finishes match and saves leaderboard → cancel + confirmed delete returns 404 with zero dependent rows. Without `DATABASE_URL`, Vercel intentionally remains read-only.
+
+The app uses its own salted-scrypt authentication and hashed sessions, not Supabase Auth; password resets and email verification aren't included. Per-player, host-only and admin-only authorization is enforced in the app; a transaction-scoped advisory lock serializes the 2-per-day creation quota, active-event limit, team-name/slot uniqueness, capacity checks and leaderboard replacement across instances. Rate limiting is still instance-local, so add trusted edge controls before public signup. Deletions are hard, child-first deletes inside the same transaction (`lib/purge.mjs`). This setup starts with an empty Postgres database and does not copy any existing SQLite data.
 
 ## Fixing `SELF_SIGNED_CERT_IN_CHAIN`
 
 If Postgres reports `SELF_SIGNED_CERT_IN_CHAIN`, download the official **SSL certificate** from your Supabase project's **Database settings → SSL Configuration**. Use the CA certificate for the exact endpoint in `DATABASE_URL`; confirm your hostname against **Connect → Transaction pooler**. Do not copy a certificate presented by an unverified connection.
 
-In Vercel, add `DATABASE_CA_CERT` as a **Production Config** variable and paste the entire CA PEM, including the `BEGIN CERTIFICATE` and `END CERTIFICATE` lines. Multiline PEM and literal `\n` line breaks are both supported. This option applies only to the app's database connection and replaces the default CA list for that connection; certificate and hostname validation remain enabled. It does not change `DATABASE_URL`. Deploy the new code after saving the variable, and verify the home page and signup. Do not set `NODE_TLS_REJECT_UNAUTHORIZED=0`.
+In Vercel, add `DATABASE_CA_CERT` as a **Production Config** variable and paste the entire CA PEM, including the `BEGIN CERTIFICATE` and `END CERTIFICATE` lines. Multiline PEM and literal `\n` line breaks are both supported. This option applies only to the app's database connection and replaces the default CA list for that connection; certificate and hostname validation remain enabled. It does not change `DATABASE_URL`. Deploy after saving the variable, and verify the home page and login. Do not set `NODE_TLS_REJECT_UNAUTHORIZED=0`.
