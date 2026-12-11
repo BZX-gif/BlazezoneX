@@ -25,6 +25,9 @@ On the connected project (`nugouqwioymytxfkqquk`), all four stages are **already
 | `202612100001_blazezonex_discovery.sql` | `20261210172237` | `blazezonex_discovery_codes` |
 | `202612100002_blazezonex_creator_profiles.sql` | `20261210174812` | `blazezonex_creator_profiles` |
 | `202612110001_tournament_management.sql` | `20261211023956` | `blazezonex_tournament_management` |
+| `202612110002_performance_indexes.sql` | `20261211134934` | `blazezonex_performance_indexes` |
+
+Stage-5 (`performance_indexes`) verification on `2026-12-11`: all 7 indexes (`sessions_expiry`, `members_user_status`, `results_user`, `reports_open`, `audit_recent`, `users_free_agents`, `users_approved_orgs`) confirmed present in schema `blazezonex` via `pg_indexes`; additive `CREATE INDEX IF NOT EXISTS` only.
 
 Post-apply verification on `2026-12-11`: 16 tables, RLS enabled on all 16, 5 new `app_access` policies and 20 `bzx_app` table privileges on the new tables, all 3 new columns present, `results.position` nullable (`YES`), existing user/tournament counts unchanged. On any **other** project, apply pending files once in order (the base file's `CREATE POLICY` statements are run-once) before deploying.
 
@@ -40,7 +43,7 @@ The migration is additive and safe to run before the old build stops serving tra
    \password bzx_web
    ```
 
-2. In the Supabase **Connect** panel copy the shared **Transaction pooler** connection details. Use the displayed pooler hostname and port and replace the pooler username `postgres.<project-ref>` with `bzx_web.<project-ref>`. URL-encode the password. The app requires TLS with certificate validation; omit URL `sslmode` and other `ssl*` options. If your Node runtime needs an additional trusted CA, configure `DATABASE_CA_CERT`; do not disable verification.
+2. Keep compute next to the database: this project is in **`ap-south-1`**, and `vercel.json` pins Vercel functions to **`bom1`**. Do not move the function back to `iad1` — cross-region RTTs dominated page latency. In the Supabase **Connect** panel copy the shared **Transaction pooler** connection details (port `6543`, `ap-south-1` pooler host). Use the displayed pooler hostname and port and replace the pooler username `postgres.<project-ref>` with `bzx_web.<project-ref>`. URL-encode the password. The app requires TLS with certificate validation; omit URL `sslmode` and other `ssl*` options. If your Node runtime needs an additional trusted CA, configure `DATABASE_CA_CERT`; do not disable verification.
 3. In Vercel **Settings → Environment Variables**, set these as server-side Production variables (see `.env.example`):
    - `DATABASE_URL` — the `bzx_web.<project-ref>` pooler connection string (secret).
    - `APP_ORIGIN` — `https://blazezonex.vercel.app` (or your exact custom HTTPS origin, no trailing slash).

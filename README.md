@@ -27,8 +27,15 @@ To review the product with realistic sample content (approved hosts, a pending a
 
 ## Performance
 
-HTML is generated in-memory and served compressed (brotli/gzip negotiated per request). Static assets are cached in memory with strong `ETag` revalidation and year-long `immutable` caching behind content-hash URLs (`/style.css?v=…`). JavaScript is deferred and non-blocking; there are no third-party fonts, trackers or client frameworks.
+The rendering path is engineered for low-latency serverless + Postgres:
+
+- **One round trip per query, not five.** Standalone Postgres reads/writes execute directly on a warm pooled client (`pg` startup-packet `search_path=pg_catalog,blazezonex` keeps the hardened role config with zero extra RTTs). Only genuine multi-step writes open a transaction with its advisory lock. Independent page reads run in parallel (`Promise.all`), the dashboard lobby is batched with a window function instead of per-tournament loops, and covering/partial indexes back the hot filters.
+- **Co-located compute.** `vercel.json` pins the function region to **`bom1` (Mumbai)** next to Supabase **`ap-south-1`**, eliminating ~180 ms US↔India round trips. Idle pool connections stay warm for 60s with TCP keep-alive instead of re-handshaking every 10s.
+- **Fast LCP media.** Hero and page banners are responsive **AVIF/WebP `<picture>`** elements (`640/1024/1536w`) discovered immediately in HTML with `fetchpriority="high"` — 12–64 KB instead of 149–188 KB CSS-background JPEGs. All assets use content-hashed year-long `immutable` caching and precompressed brotli/gzip.
+- **Non-blocking server & sane client.** Dynamic HTML compresses asynchronously off the event loop. Anonymous public HTML has a 5-second write-invalidated per-instance burst cache (any cookie bypasses it, so session data and joined-only room credentials are never cached). Hover prefetch is intent-delayed, bounded (12 entries / 20s TTL / 2 in flight), respects Save-Data and never retains failures; mobile taps no longer double-fetch. Countdown timers no longer retrigger their own `MutationObserver`.
+
+Reproduce the numbers with `npm run bench` (400 users, 150 tournaments, ~10.8k results; warm-pool Postgres simulation over PGlite, tunable via `BZX_PG_RTT`). See [delivery notes](docs/DELIVERY.md#performance-investigation-2026-12-11) for the measured before/after tables.
 
 ## Quality & deployment
 
-Run `npm run lint` for syntax checks across the server, `lib/`, client script, seeder and tests, and `npm test` for real HTTP/SQLite/Postgres (PGlite) integration tests. For durable Vercel deployment, apply the Postgres migration chain — including `202612110001_tournament_management.sql` — **before** deploying code; see [Supabase deployment](docs/SUPABASE.md) and [delivery notes](docs/DELIVERY.md).
+Run `npm run lint` for syntax checks across the server, `lib/`, client script, seeder and tests, and `npm test` for real HTTP/SQLite/Postgres (PGlite) integration tests. For durable Vercel deployment, apply the Postgres migration chain — including `202612110001_tournament_management.sql` and `202612110002_performance_indexes.sql` — **before** deploying code; see [Supabase deployment](docs/SUPABASE.md) and [delivery notes](docs/DELIVERY.md).

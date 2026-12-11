@@ -529,15 +529,25 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--lime);cursor:poin
   border:1px solid var(--line-2);
   border-radius:var(--radius-lg);
   isolation:isolate;
-  background:
-    linear-gradient(100deg,rgba(5,6,8,.96) 0%,rgba(5,6,8,.88) 42%,rgba(5,6,8,.42) 74%,rgba(5,6,8,.16) 100%),
-    linear-gradient(0deg,rgba(5,6,8,.9),transparent 58%),
-    url("/arena.jpg") center 32%/cover no-repeat,
-    #0a0c0e;
+  background:#0a0c0e;
   box-shadow:var(--shadow-2);
 }
+/* Responsive AVIF/WebP LCP image: discovered in HTML with fetchpriority=high
+   instead of waiting for CSS to download and parse. */
+.hero-media,.jumbo-media{position:absolute;inset:0;z-index:0;pointer-events:none;display:block}
+.hero-media img,.jumbo-media img{width:100%;height:100%;object-fit:cover;display:block}
+.hero-media::after{
+  content:"";position:absolute;inset:0;
+  background:
+    linear-gradient(100deg,rgba(5,6,8,.96) 0%,rgba(5,6,8,.88) 42%,rgba(5,6,8,.42) 74%,rgba(5,6,8,.16) 100%),
+    linear-gradient(0deg,rgba(5,6,8,.9),transparent 58%);
+}
+.jumbo-media::after{
+  content:"";position:absolute;inset:0;
+  background:linear-gradient(180deg,rgba(5,6,8,.28) 0%,rgba(5,6,8,.12) 38%,rgba(5,6,8,.55) 72%,rgba(5,6,8,.94) 100%);
+}
 .hero::before{
-  content:"";position:absolute;inset:0;pointer-events:none;z-index:0;
+  content:"";position:absolute;inset:0;pointer-events:none;z-index:1;
   background-image:
     linear-gradient(rgba(255,255,255,.028) 1px,transparent 1px),
     linear-gradient(90deg,rgba(255,255,255,.028) 1px,transparent 1px);
@@ -546,12 +556,12 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--lime);cursor:poin
   mask-image:linear-gradient(100deg,black 8%,transparent 72%);
 }
 .hero::after{
-  content:"";position:absolute;pointer-events:none;z-index:0;
+  content:"";position:absolute;pointer-events:none;z-index:1;
   width:520px;height:520px;right:-120px;top:-180px;
   background:radial-gradient(circle,rgba(201,255,61,.22),transparent 65%);
 }
 .hero-inner{
-  position:relative;z-index:1;
+  position:relative;z-index:2;
   padding:68px 54px 46px;
   max-width:800px;
 }
@@ -849,7 +859,7 @@ form label.check input{flex:none}
   border-radius:16px 0 0 16px;
   background:
     linear-gradient(160deg,rgba(6,7,9,.92),rgba(6,7,9,.68)),
-    url("/arena.jpg") center/cover no-repeat,
+    var(--arena-panel,url("/arena-1024.webp")) center/cover no-repeat,
     var(--surface);
 }
 @media(min-width:900px){.auth-aside{display:flex}}
@@ -1201,14 +1211,11 @@ main>section:not(.hero):not(.stat-band),
   position:relative;overflow:hidden;
   border:1px solid var(--line-2);
   border-radius:var(--radius-lg);
-  background:
-    linear-gradient(100deg,rgba(5,6,8,.95) 0%,rgba(5,6,8,.78) 48%,rgba(5,6,8,.38) 100%),
-    var(--jumbo) center 38%/cover no-repeat,
-    #0a0c0e;
+  background:#0a0c0e;
   margin-top:18px;
   box-shadow:var(--shadow-2);
 }
-.page-jumbo-inner{position:relative;padding:52px 44px 42px;max-width:780px}
+.page-jumbo-inner{position:relative;z-index:1;padding:52px 44px 42px;max-width:780px}
 .page-jumbo h1{margin-top:13px;font-size:clamp(2.15rem,4.8vw,3.3rem);text-shadow:0 4px 26px rgba(0,0,0,.55)}
 .page-jumbo .lede{margin-top:15px;color:var(--text-2)}
 main>.page-jumbo+*{margin-top:26px}
@@ -1281,10 +1288,7 @@ main>.page-jumbo+*{margin-top:26px}
 .page-jumbo{
   min-height:clamp(340px,44vw,540px);
   display:flex;align-items:flex-end;
-  background:
-    linear-gradient(180deg,rgba(5,6,8,.28) 0%,rgba(5,6,8,.12) 38%,rgba(5,6,8,.55) 72%,rgba(5,6,8,.94) 100%),
-    var(--jumbo) center 42%/cover no-repeat,
-    #0a0c0e;
+  background:#0a0c0e;
 }
 .page-jumbo-inner{padding:64px 52px 46px;max-width:860px}
 .hero{
@@ -1639,3 +1643,7 @@ input,select,textarea{max-width:100%}
   .room-creds{grid-template-columns:1fr}
   .org-req-actions form.inline:last-child{width:100%}
 }
+
+/* Snappier client-side page transitions (skipped for reduced motion). */
+::view-transition-old(root),::view-transition-new(root){animation-duration:.14s}
+@media(prefers-reduced-motion:reduce){::view-transition-old(root),::view-transition-new(root){animation:none}}
