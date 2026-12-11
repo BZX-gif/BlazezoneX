@@ -3,7 +3,7 @@
 /* Versioned @font-face rules are injected by the SSR shell to match preloads. */
 :root{
  --bg:#070914;--bg-deep:#04050c;--surface:#0e1322;--surface-raised:#131a2d;--surface-soft:#101626;
- --ink:#f5f7ff;--ink-soft:#d9def0;--muted:#929bb4;--dim:#667089;--line:rgba(175,190,230,.13);--line-bright:rgba(175,190,230,.24);
+ --ink:#f5f7ff;--ink-soft:#d9def0;--muted:#929bb4;--dim:#8b95ab;--line:rgba(175,190,230,.13);--line-bright:rgba(175,190,230,.24);
  --violet:#a678ff;--violet-deep:#6c5cff;--cyan:#35d7ff;--volt:#c8ff4d;--ember:#ff8066;--gold:#ffc968;--pink:#ff65b3;
  --accent:var(--violet);--accent-rgb:166,120,255;--font-display:"Space Grotesk",Inter,system-ui,sans-serif;--font-ui:Inter,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
  --page:1240px;--header-h:78px;--radius:20px;--ease:cubic-bezier(.2,.8,.2,1);--shadow:0 24px 80px rgba(0,0,0,.34)
@@ -40,7 +40,13 @@ p{margin-bottom:1rem}
 ul,ol{margin:0;padding:0}
 [hidden]{display:none!important}
 :focus-visible{outline:2px solid var(--volt);outline-offset:4px;border-radius:6px}
+/* The SPA moves focus to <main> after every client-side navigation so keyboard and
+   screen-reader users land on the new page instead of the link they just used. */
+main:focus{outline:none}
+main:focus-visible{outline:2px dashed var(--volt);outline-offset:-6px;border-radius:14px}
 .sr-only{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+/* Route announcements for assistive tech; owned by the app so it never depends on a utility class. */
+.route-live{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .skip{position:fixed;z-index:1000;top:10px;left:10px;padding:11px 18px;background:var(--volt);color:#090d12;font-weight:800;transform:translateY(-160%);transition:transform .2s}
 .skip:focus{transform:none}
 .ambient{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
@@ -68,7 +74,11 @@ main>section:not(.hero):not(.stat-band):not(.page-jumbo):not(.tournament-hero):n
 .brand-copy{display:flex;flex-direction:column;gap:1px}
 .brand-text{font-family:var(--font-display);font-size:18px;line-height:1;font-weight:700;letter-spacing:.035em;white-space:nowrap}
 .brand-text b{color:var(--volt);font-weight:700}
-.brand-sub{font-size:8.5px;line-height:1.4;text-transform:uppercase;letter-spacing:.24em;color:var(--muted);font-weight:600}
+/* Structural heading for a card whose visible title is intentionally subtle. */
+.card-title{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+/* Decorative tagline: removed from the accessible name so the logo link's name
+   stays short and matches its visible wordmark. */
+.brand-sub{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .site-nav{display:flex;align-items:center;justify-content:center;gap:4px;margin:0 auto}
 .site-nav a{position:relative;display:flex;align-items:center;gap:7px;padding:10px 13px;color:#aeb6cb;font-size:13px;font-weight:550;border-radius:10px;transition:color .2s,background .2s}
 .site-nav a .ic{width:16px;height:16px;opacity:.72}
@@ -247,7 +257,7 @@ button:disabled{opacity:.58;cursor:wait;transform:none!important}
 time.cd.soon{color:var(--ember)!important}
 .lobby-meter{margin-top:auto}
 .meter-meta{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px;color:var(--muted);font-size:9.5px;text-transform:uppercase;letter-spacing:.08em}
-.meter-meta b{color:var(--ink-soft);font-family:var(--font-display);font-size:10px}
+.meter-meta b,.meter-meta .meter-value{color:var(--ink-soft);font-family:var(--font-display);font-size:10px;font-weight:700}
 .meter{height:4px;border-radius:4px;background:rgba(151,166,204,.12);overflow:hidden}
 .meter>div{height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--mode,var(--violet)),var(--cyan));box-shadow:0 0 12px color-mix(in srgb,var(--mode,var(--violet)) 35%,transparent);transition:width .6s var(--ease)}
 .card-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line);color:#9ca6be;font-size:11px}
@@ -943,13 +953,13 @@ main>.notice{margin-bottom:24px}
 .footer-brand p{max-width:340px;margin:20px 0;color:var(--muted);font-size:12px;line-height:1.8}
 .network-status{display:inline-flex;align-items:center;gap:8px;color:#8e99b2;font-size:9px;text-transform:uppercase;letter-spacing:.11em}
 .network-status i{width:6px;height:6px;border-radius:50%;background:var(--volt);box-shadow:0 0 8px var(--volt)}
-.footer-col h4{margin:5px 0 20px;color:#6f7b96;font-family:var(--font-ui);font-size:9px;font-weight:750;letter-spacing:.17em;text-transform:uppercase}
+.footer-col h2{margin:5px 0 20px;color:#7d89a4;font-family:var(--font-ui);font-size:9px;font-weight:750;letter-spacing:.17em;text-transform:uppercase}
 .footer-col:not(.footer-brand){display:flex;flex-direction:column;align-items:flex-start;gap:11px}
 .footer-col:not(.footer-brand) a{color:#adb6ca;font-size:11.5px;transition:color .2s,transform .2s}
 .footer-col:not(.footer-brand) a:hover{color:var(--volt);transform:translateX(3px)}
 .footer-wordmark{margin:62px 0 12px;color:rgba(182,196,232,.035);font-family:var(--font-display);font-size:clamp(5rem,13.2vw,12.5rem);font-weight:700;line-height:.78;letter-spacing:-.075em;white-space:nowrap;user-select:none;text-align:center}
 .footer-wordmark span{color:rgba(200,255,77,.055)}
-.footer-base{position:relative;display:flex;align-items:center;justify-content:space-between;gap:20px;padding-top:21px;border-top:1px solid var(--line);color:#626d86;font-size:9.5px}
+.footer-base{position:relative;display:flex;align-items:center;justify-content:space-between;gap:20px;padding-top:21px;border-top:1px solid var(--line);color:#8e99b2;font-size:9.5px}
 
 /* View transitions + motion */
 ::view-transition-old(root){animation:page-out .18s ease both}
@@ -1412,7 +1422,7 @@ main>.notice{margin-bottom:24px}
 .theme-search{--accent:var(--cyan);--accent-rgb:53,215,255}
 .header-tools{display:flex;align-items:center;gap:6px;flex:0 0 auto}
 .header-tool{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:7px 9px;border:1px solid transparent;border-radius:9px;color:var(--muted);font-size:11px;font-weight:650;white-space:nowrap;transition:color .2s,background .2s,border-color .2s}
-.header-tool .ic{width:16px;height:16px}.header-tool kbd{padding:2px 5px;border:1px solid var(--line);border-radius:5px;color:var(--dim);font:9px var(--font-ui)}
+.header-tool .ic{width:16px;height:16px}.header-tool kbd{padding:2px 5px;border:1px solid var(--line);border-radius:5px;color:#8b95ab;font:9px var(--font-ui)}
 .header-tool:hover,.header-tool.current{color:var(--ink);background:rgba(255,255,255,.045);border-color:var(--line)}
 .example-trigger{color:#d3baff}.example-trigger .ic{color:var(--violet)}
 .icon-button{display:grid;place-items:center;width:38px;height:38px;padding:0;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink)}
