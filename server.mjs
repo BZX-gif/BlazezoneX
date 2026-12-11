@@ -5,7 +5,8 @@ import {randomUUID,randomBytes,scrypt,timingSafeEqual,createHash} from 'node:cry
 import {promisify} from 'node:util';
 import {readFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
-import {gzipSync,brotliCompressSync,constants as zlibConstants} from 'node:zlib';
+import {gzip as gzipCb,brotliCompress as brotliCb,constants as zlibConstants} from 'node:zlib';
+import {loadAssets} from './lib/media.mjs';
 import {fail,text,num,time,mode,link,insta,gameRole,orgName,GAME_ROLES as gameRoles,MODES as modes} from './lib/validate.mjs';
 import {buildLeaderboard,slotUsage} from './lib/competition.mjs';
 import {migrateSqlite} from './lib/sqlite-migrate.mjs';
@@ -13,7 +14,7 @@ import {purgeTournament,purgePost,purgeSquad,reclaimSqliteSpace} from './lib/pur
 import {makeTournamentViews,orgDisplay,formatChip,DEFAULT_RULES} from './lib/tournament-views.mjs';
 import {makeOrganizerViews} from './lib/organizer-views.mjs';
 import * as cups from './lib/tournament-service.mjs';
-const derive=promisify(scrypt), now=Date.now, id=randomUUID;
+const derive=promisify(scrypt),gzipAsync=promisify(gzipCb),brotliAsync=promisify(brotliCb), now=Date.now, id=randomUUID;
 const esc=(s='')=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const dtf=new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'});
@@ -54,23 +55,28 @@ const area=(name,label,max)=>`<label class="field"><span>${label}</span><textare
 const select=(name,label,values,labels,selected)=>`<label class="field"><span>${label}</span><select name="${name}">${options(values,labels,selected)}</select></label>`;
 const form=(action,body,label,cls='panel form')=>{const inline=cls.split(' ').includes('inline'),primary=cls.includes(' primary'),danger=cls.includes(' danger');const b=inline?`btn-sm${primary?' primary':''}${danger?' danger':''}`:primary?'btn':danger?'btn danger':'btn secondary';return `<form class="${cls}" method="post" action="${action}">${body}<button class="${b}">${label}</button></form>`;};
 const empty=(title,body,icon='home')=>`<div class="empty"><span class="empty-icon">${ic(icon)}</span><h3>${title}</h3><p>${body}</p></div>`;
-const heading=(tag,title,desc,img)=>img?`<div class="page-jumbo" style="--jumbo:url(/${img})"><div class="page-jumbo-inner"><p class="eyebrow">${tag}</p><h1>${title}</h1>${desc?`<p class="lede">${desc}</p>`:''}</div></div>`:`<div class="heading"><p class="eyebrow">${tag}</p><h1>${title}</h1>${desc?`<p class="lede">${desc}</p>`:''}</div>`;
+const heading=(tag,title,desc,img)=>{
+ if(!img)return `<div class="heading"><p class="eyebrow">${tag}</p><h1>${title}</h1>${desc?`<p class="lede">${desc}</p>`:''}</div>`;
+ const base=String(img).replace(/\.jpg$/,'');
+ return `<div class="page-jumbo">${picture(base,{className:'jumbo-media',priority:true,position:'center 42%'})}<div class="page-jumbo-inner"><p class="eyebrow">${tag}</p><h1>${title}</h1>${desc?`<p class="lede">${desc}</p>`:''}</div></div>`;
+};
 const nav=[['/','Home','home'],['/tournaments','Tournaments','trophy'],['/squads','Squads','users'],['/rankings','Rankings','chart'],['/community','Community','message']];
-const assetFiles={'/style.css':['style.css','text/css; charset=utf-8'],'/arena.jpg':['arena.jpg','image/jpeg'],'/tournaments.jpg':['tournaments.jpg','image/jpeg'],'/squads.jpg':['squads.jpg','image/jpeg'],'/rankings.jpg':['rankings.jpg','image/jpeg'],'/community.jpg':['community.jpg','image/jpeg'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/favicon.svg':['favicon.svg','image/svg+xml']};
-const assetBodies={},versions={};
-for(const [url,[file,mime]] of Object.entries(assetFiles)){
- const body=readFileSync(new URL(`./public/${file}`,import.meta.url));
- const v=createHash('sha256').update(body).digest('hex').slice(0,10);versions[file]=v;
- const packable=mime.startsWith('text/')||mime.includes('javascript')||mime.includes('svg');
- assetBodies[url]={body,mime,v,etag:`W/"${v}"`,gz:packable?gzipSync(body):null,br:packable?brotliCompressSync(body,{params:{[zlibConstants.BROTLI_PARAM_QUALITY]:6}}):null};
-}
+const {assets:assetBodies,version,picture,decorative}=loadAssets();
 const SCHEMA=readFileSync(new URL('./schema.sql',import.meta.url),'utf8');
 const pickEncoding=(req,payload)=>{
  if(payload.body.length<1024)return [null,payload.body];
  const ae=req.headers['accept-encoding']||'';
  if(ae.includes('br')&&payload.br)return ['br',payload.br];
- if(ae.includes('gzip'))return ['gzip',payload.gz||gzipSync(payload.body)];
+ if(ae.includes('gzip'))return ['gzip',payload.gz];
  return [null,payload.body];
+};
+// Dynamic HTML must never gzipSync on the event loop: compress off-thread.
+const encodeHtml=async(req,body)=>{
+ if(body.length<1024)return [null,body];
+ const ae=req.headers['accept-encoding']||'';
+ if(ae.includes('br'))return ['br',await brotliAsync(body,{params:{[zlibConstants.BROTLI_PARAM_QUALITY]:4}})];
+ if(ae.includes('gzip'))return ['gzip',await gzipAsync(body)];
+ return [null,body];
 };
 const pageMeta=path=>{
  const seg=path.split('/').filter(Boolean)[0]||'home';
@@ -105,10 +111,10 @@ function layout(path,u,body){const current=href=>path===href||(href!=='/'&&path.
 <meta property="og:description" content="${esc(desc)}">
 <meta name="twitter:card" content="summary">
 <title>${esc(title)}</title>
-<link rel="icon" href="/favicon.svg?v=${versions['favicon.svg']}" type="image/svg+xml">
-${path==='/'?'<link rel="preload" as="image" href="/arena.jpg" fetchpriority="high">':''}
-<link rel="stylesheet" href="/style.css?v=${versions['style.css']}">
-<script src="/app.js?v=${versions['app.js']}" defer></script>
+<link rel="icon" href="/favicon.svg?v=${version('favicon.svg')}" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css?v=${version('style.css')}">
+<script src="/app.js?v=${version('app.js')}" defer></script>
+<style>:root{--arena-panel:url("${decorative('arena')}")}</style>
 </head>
 <body>
 <a class="skip" href="#content">Skip to content</a>
@@ -131,7 +137,7 @@ ${path==='/'?'<link rel="preload" as="image" href="/arena.jpg" fetchpriority="hi
 </footer>
 </body>
 </html>`;}
-export function createApp(file=':memory:', origin='', {readOnly=false,pool,adminEmail=process.env.ADMIN_EMAIL||''}={}){
+export function createApp(file=':memory:', origin='', {readOnly=false,pool,adminEmail=process.env.ADMIN_EMAIL||'',anonTtl=5000}={}){
  const adminEmails=new Set(String(adminEmail).split(',').map(e=>e.trim().toLowerCase()).filter(Boolean));
  const db=pool?null:new DatabaseSync(file);if(db)migrateSqlite(db,SCHEMA,genCode);
  const {get,all,run,atomic}=makeDatabase(db,pool);
@@ -142,31 +148,57 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
  const statusClass=s=>s==='Published'?'open':s==='Ongoing'?'live':s==='Cancelled'?'danger':'muted';
  const card=t=>{const usage=slotUsage(t,t.registered,t.team_count),pct=Math.min(100,Math.round(100*usage.used/Math.max(1,usage.capacity)));
   return `<article class="card"><div class="card-top"><span class="chip">${esc(formatChip(t))}</span><span class="badge ${open(t)?(usage.full?'muted':'open'):statusClass(t.status)}">${open(t)?(usage.full?'Full':'Registration open'):t.status==='Published'?'Registration closed':esc(t.status)}</span></div><h3><a href="/tournaments/${esc(t.id)}">${esc(t.title)}</a></h3><p class="card-meta">By <b>${esc(orgDisplay(t))}</b> · ${t.status!=='Completed'&&t.status!=='Cancelled'&&t.starts>now()?`<time data-cd="${t.starts}">${date(t.starts)}</time>`:date(t.starts)}</p><div class="meter"><div style="width:${pct}%"></div></div><div class="card-foot"><span>${usage.used} / ${usage.capacity} ${esc(usage.unit)}</span><span class="slots">${usage.left} left</span></div></article>`;};
- const list=(where,params=[],offset=0,order='starts,id')=>all(`SELECT t.*,u.name organizer,u.org_name,u.handle,(SELECT count(*) FROM registrations WHERE tid=t.id) registered,(SELECT count(*) FROM teams WHERE tid=t.id) team_count FROM tournaments t JOIN users u ON t.owner=u.id WHERE ${where} ORDER BY ${order} LIMIT 12 OFFSET ?`,...params,offset);
- const rank=(type,offset=0)=>type==='organizers'?all("SELECT coalesce(nullif(u.org_name,''),u.name) name,u.handle,count(*) score FROM tournaments t JOIN users u ON u.id=t.owner WHERE status='Completed' AND t.private=0 GROUP BY u.id ORDER BY score DESC,u.handle LIMIT 20 OFFSET ?",offset):all("SELECT u.name,u.handle,sum(r.score) score,sum(r.kills) kills FROM results r JOIN users u ON u.id=r.uid JOIN matches m ON m.id=r.mid JOIN tournaments t ON t.id=m.tid WHERE t.status='Completed' AND t.private=0 GROUP BY u.id ORDER BY score DESC,kills DESC,u.handle LIMIT 20 OFFSET ?",offset);
+ const list=(where,params=[],offset=0,order='starts,id',limit=12)=>all(`SELECT t.*,u.name organizer,u.org_name,u.handle,(SELECT count(*) FROM registrations WHERE tid=t.id) registered,(SELECT count(*) FROM teams WHERE tid=t.id) team_count FROM tournaments t JOIN users u ON t.owner=u.id WHERE ${where} ORDER BY ${order} LIMIT ${Number.isInteger(limit)&&limit>0&&limit<=48?limit:12} OFFSET ?`,...params,offset);
+ const rank=(type,offset=0,limit=20)=>{const lim=Number.isInteger(limit)&&limit>0&&limit<=50?limit:20;return type==='organizers'?all(`SELECT coalesce(nullif(u.org_name,''),u.name) name,u.handle,count(*) score FROM tournaments t JOIN users u ON u.id=t.owner WHERE status='Completed' AND t.private=0 GROUP BY u.id ORDER BY score DESC,u.handle LIMIT ${lim} OFFSET ?`,offset):all(`SELECT u.name,u.handle,sum(r.score) score,sum(r.kills) kills FROM results r JOIN users u ON u.id=r.uid JOIN matches m ON m.id=r.mid JOIN tournaments t ON t.id=m.tid WHERE t.status='Completed' AND t.private=0 GROUP BY u.id ORDER BY score DESC,kills DESC,u.handle LIMIT ${lim} OFFSET ?`,offset);};
  const tiles=(rows,msg)=>rows.length?`<div class="grid">${rows.map(card).join('')}</div>`:empty('No tournaments yet',msg,'trophy');
  const report=target=>`<details class="report"><summary>${ic('flag')}<span>Report an issue</span></summary>${form('/report',`<input type="hidden" name="target" value="${esc(target)}">${area('reason','Reason',500)}`,'Submit report')}</details>`;
  const rates=new Map();
+ // Short-lived, per-instance cache for PUBLIC anonymous HTML only. Requests
+ // carrying a session cookie always bypass it, so personalized pages and
+ // joined-only room credentials can never be served from this cache.
+ const anonPages=new Map();let contentEpoch=0;
+ const ANON_TTL=anonTtl,ANON_MAX=64;
  const server=createServer(async(req,res)=>{
-  let u,path='/';
-  const html=(s,status=200)=>{const [enc,blob]=pickEncoding(req,{body:Buffer.from(layout(path,u,(readOnly?`<p class="notice">${ic('alert')}<span>Read-only preview: accounts and registrations are unavailable on this deployment.</span></p>`:'')+s))});res.writeHead(status,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store','Vary':'Accept-Encoding',...(enc?{'Content-Encoding':enc}:{})});res.end(req.method==='HEAD'?undefined:blob);};
+  const started=performance.now();
+  let u,path='/',anonKey='';
+  const html=async(s,status=200)=>{
+   const doc=layout(path,u,(readOnly?`<p class="notice">${ic('alert')}<span>Read-only preview: accounts and registrations are unavailable on this deployment.</span></p>`:'')+s);
+   if(anonKey&&status===200&&!u){
+    if(anonPages.size>=ANON_MAX)anonPages.delete(anonPages.keys().next().value);
+    anonPages.set(anonKey,{epoch:contentEpoch,at:now(),doc});
+   }
+   const [enc,blob]=await encodeHtml(req,Buffer.from(doc));
+   res.writeHead(status,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store','Vary':'Accept-Encoding','Server-Timing':`app;dur=${(performance.now()-started).toFixed(1)}`,...(enc?{'Content-Encoding':enc}:{})});
+   res.end(req.method==='HEAD'?undefined:blob);
+  };
   const go=(url,cookie)=>{res.writeHead(303,{Location:url,...(cookie?{'Set-Cookie':cookie}:{})});res.end();};
   const secure=origin.startsWith('https:')||req.headers['x-forwarded-proto']==='https';
   const cookie=(value,max)=>`bzx=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${max}${secure?'; Secure':''}`;
   res.setHeader('Content-Security-Policy',"default-src 'none'; img-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; base-uri 'none'; form-action 'self'; script-src 'self'; frame-ancestors "+(origin?"'none'":'*'));if(origin.startsWith('https:'))res.setHeader('Strict-Transport-Security','max-age=31536000');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');
   try{
    const url=new URL(req.url,'http://local');path=url.pathname;const [,page,key,sub]=path.split('/');
-   if((req.method==='GET'||req.method==='HEAD')&&Object.hasOwn(assetBodies,path)){
-    const a=assetBodies[path],versioned=url.searchParams.get('v')===a.v;
+   if((req.method==='GET'||req.method==='HEAD')&&assetBodies.has(path)){
+    const a=assetBodies.get(path),versioned=url.searchParams.get('v')===a.v;
     const cache=versioned?'public, max-age=31536000, immutable':'public, max-age=3600';
     if(req.headers['if-none-match']===a.etag){res.writeHead(304,{'ETag':a.etag,'Cache-Control':cache,'Vary':'Accept-Encoding'});return res.end();}
     const [enc,blob]=pickEncoding(req,a);
     res.writeHead(200,{'Content-Type':a.mime,'Cache-Control':cache,'ETag':a.etag,'Vary':'Accept-Encoding',...(enc?{'Content-Encoding':enc}:{})});
     return res.end(req.method==='HEAD'?undefined:blob);
    }
+   if(req.method==='GET'&&!req.headers.cookie){
+    const hit=anonPages.get(req.url);
+    if(hit&&hit.epoch===contentEpoch&&now()-hit.at<ANON_TTL){
+     anonPages.delete(req.url);anonPages.set(req.url,hit);
+     const [enc,blob]=await encodeHtml(req,Buffer.from(hit.doc));
+     res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store','Vary':'Accept-Encoding','Server-Timing':`hit;dur=${(performance.now()-started).toFixed(1)}, app;dur=0`,...(enc?{'Content-Encoding':enc}:{})});
+     return res.end(blob);
+    }
+    anonKey=req.url;
+   }
    const token=(req.headers.cookie||'').match(/(?:^|;\s*)bzx=([a-f0-9]{64})(?:;|$)/)?.[1];
    if(token)u=await get('SELECT u.id,u.role,u.name,u.handle,u.bio,u.ff_uid,u.game_role,u.instagram,u.youtube,u.org_name,u.org_status FROM sessions s JOIN users u ON u.id=s.uid WHERE s.id=? AND s.expires>?',hash(token),now());
    if(req.method==='POST'){
+    contentEpoch++;anonPages.clear();
     if(readOnly)fail('This deployment has no persistent database. Account and tournament changes are disabled.',503);
     const expected=origin||`${secure?'https':'http'}://${req.headers.host}`;
     const requestOrigin=req.headers.origin;
@@ -357,11 +389,19 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
    const posts=(n,off=0)=>all('SELECT p.*,u.name,u.handle FROM posts p JOIN users u ON u.id=p.uid WHERE hidden=0 ORDER BY p.created DESC,p.id LIMIT ? OFFSET ?',n,off);
    const post=p=>{const canDelete=u&&(u.id===p.uid||['admin','moderator'].includes(u.role));
     return `<article class="card post"><div class="post-head">${profile(p.name,p.handle)}<span class="dot">·</span><span>${date(p.created)}</span>${canDelete?form(`/community/${esc(p.id)}/delete`,'','Delete','inline danger'):''}</div><p class="prose">${esc(p.body)}</p>${u&&u.id!==p.uid?report('post:'+p.id):''}</article>`;};
-   const squadRows=(where='TRUE',params=[],off=0)=>all(`SELECT s.*,(SELECT count(*) FROM members WHERE sid=s.id AND status='member') count FROM squads s WHERE ${where} ORDER BY count DESC,s.id LIMIT 12 OFFSET ?`,...params,off);
+   const squadRows=(where='TRUE',params=[],off=0,limit=12)=>all(`SELECT s.*,(SELECT count(*) FROM members WHERE sid=s.id AND status='member') count FROM squads s WHERE ${where} ORDER BY count DESC,s.id LIMIT ${Number.isInteger(limit)&&limit>0&&limit<=48?limit:12} OFFSET ?`,...params,off);
    const squadCard=s=>`<article class="card"><div class="card-top"><span class="chip">Free Fire · ${esc(s.mode)}</span><span class="badge ${s.recruiting&&s.count<s.capacity?'open':'muted'}">${s.recruiting&&s.count<s.capacity?'Recruiting':'Closed'}</span></div><h3><a href="/squads/${s.id}">${esc(s.name)}</a></h3><p>${esc(s.description)}</p><div class="card-foot"><span>${esc(s.language)}</span><span class="slots">${dots(s.count,s.capacity)} ${s.count}/${s.capacity} members</span></div></article>`;
    if(path==='/'){
-    const upcoming=(await list("t.status IN ('Published','Registration Closed') AND starts>? AND t.private=0",[now()])).slice(0,3),recent=(await list("t.status='Completed' AND t.private=0",[],0,"starts DESC,id")).slice(0,3),squads=(await squadRows()).slice(0,3),leaders=(await rank('players')).slice(0,3),news=await posts(3),organizers=await all("SELECT coalesce(nullif(org_name,''),name) name,handle FROM users WHERE org_status='approved' AND org_name<>'' ORDER BY created DESC,id LIMIT 6"),counts=await get("SELECT (SELECT count(*) FROM users) players,(SELECT count(*) FROM tournaments WHERE status<>'Draft') cups,(SELECT count(*) FROM results) results,(SELECT count(*) FROM squads) squads");
-    return show(`<section class="hero"><div class="hero-inner"><p class="eyebrow">The independent Free Fire arena</p><h1>WHERE FREE FIRE<br><em>GETS COMPETITIVE.</em></h1><p class="lede">Free tournaments, honest standings and the squads behind every win — BlazeZoneX is the independent home of competitive Free Fire.</p><div class="actions">${u?'<a class="button" href="/dashboard">Go to dashboard</a><a class="button secondary" href="/tournaments">Explore tournaments</a>':'<a class="button" href="/signup">Create free account</a><a class="button secondary" href="/tournaments">Explore tournaments</a>'}</div><div class="hero-meta"><span>Free Fire</span><span>Open registration</span><span>No entry fee</span><span>India · Season 01</span></div></div></section>
+    const [upcoming,recent,squads,leaders,news,organizers,counts]=await Promise.all([
+     list("t.status IN ('Published','Registration Closed') AND starts>? AND t.private=0",[now()],0,'starts,id',3),
+     list("t.status='Completed' AND t.private=0",[],0,"starts DESC,id",3),
+     squadRows('TRUE',[],0,3),
+     rank('players',0,3),
+     posts(3),
+     all("SELECT coalesce(nullif(org_name,''),name) name,handle FROM users WHERE org_status='approved' AND org_name<>'' ORDER BY created DESC,id LIMIT 6"),
+     get("SELECT (SELECT count(*) FROM users) players,(SELECT count(*) FROM tournaments WHERE status<>'Draft') cups,(SELECT count(*) FROM results) results,(SELECT count(*) FROM squads) squads")
+    ]);
+    return show(`<section class="hero">${picture('arena',{className:'hero-media',priority:true,position:'center 32%'})}<div class="hero-inner"><p class="eyebrow">The independent Free Fire arena</p><h1>WHERE FREE FIRE<br><em>GETS COMPETITIVE.</em></h1><p class="lede">Free tournaments, honest standings and the squads behind every win — BlazeZoneX is the independent home of competitive Free Fire.</p><div class="actions">${u?'<a class="button" href="/dashboard">Go to dashboard</a><a class="button secondary" href="/tournaments">Explore tournaments</a>':'<a class="button" href="/signup">Create free account</a><a class="button secondary" href="/tournaments">Explore tournaments</a>'}</div><div class="hero-meta"><span>Free Fire</span><span>Open registration</span><span>No entry fee</span><span>India · Season 01</span></div></div></section>
    <section class="stat-band" aria-label="Platform statistics">${[['players','Registered players'],['cups','Tournaments hosted'],['results','Results recorded'],['squads','Recruiting squads']].map(([k,label])=>`<div class="stat"><b>${counts[k]}</b><span>${label}</span></div>`).join('')}</section>
    <section>
     <div class="section-head"><div><p class="eyebrow">Live calendar</p><h2>Tournament arena</h2><p>Find your next match and make it count.</p></div><a class="section-link" href="/tournaments">View all tournaments${ic('arrow')}</a></div>
@@ -403,9 +443,8 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
    }
    if(page==='tournaments'){
     if(!key){let flash='';const codeSearch=(url.searchParams.get('code')||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,8);if(codeSearch){const hit=await get('SELECT id FROM tournaments WHERE code=?',codeSearch);if(hit)return go('/tournaments/'+hit.id);flash=`<p class="notice warn" role="status">${ic('alert')}<span>No tournament found for code ${esc(codeSearch)} — check for typos and try again.</span></p>`;}const filters=["t.status<>'Draft'","t.private=0"],args=[];const m=url.searchParams.get('mode'),state=url.searchParams.get('state'),org=url.searchParams.get('organizer')?.slice(0,50);if(modes.includes(m)){filters.push('mode=?');args.push(m);}if(state==='Upcoming'){filters.push("t.status IN ('Published','Registration Closed') AND starts>?");args.push(now());}else if(state==='Registration open'){filters.push("t.status='Published' AND deadline>?");args.push(now());}else if(['Ongoing','Completed','Cancelled'].includes(state)){filters.push('t.status=?');args.push(state);}if(org){filters.push("(instr(lower(u.org_name),lower(?))>0 OR instr(lower(u.name),lower(?))>0 OR instr(lower(u.handle),lower(?))>0)");args.push(org,org,org);}if(url.searchParams.has('slots'))filters.push("CASE WHEN t.mode<>'Solo' AND t.entry_type='teams' THEN (SELECT count(*) FROM teams WHERE tid=t.id) ELSE (SELECT count(*) FROM registrations WHERE tid=t.id) END < t.capacity");const rows=await list(filters.join(' AND '),args,offset*12);return show(flash+heading('COMPETE / FREE FIRE','Tournament Arena','Free tournaments with open registration, live standings and audited results.','tournaments.jpg')+`<form class="code-search" method="get" action="/tournaments"><span class="code-ic">${ic('search')}</span><input name="code" maxlength="8" autocomplete="off" placeholder="Tournament code · e.g. K7M2QX" aria-label="Tournament code"><button class="btn">Find tournament</button></form><form class="panel filters" method="get">${select('mode','Mode',['All',...modes])}${select('state','Status',['All','Upcoming','Registration open','Ongoing','Completed','Cancelled'])}${field('organizer','Organizer','text',`maxlength="50" value="${esc(org||'')}"`)}<label class="check"><input type="checkbox" name="slots" ${url.searchParams.has('slots')?'checked':''}> Slots available</label><button class="btn secondary">Filter</button></form>${m||state||org||url.searchParams.has('slots')?`<p class="filter-note">Filters: ${esc([m,state,org,url.searchParams.has('slots')?'Slots available':''].filter(Boolean).join(' · '))} <a href="/tournaments">Clear</a></p>`:''}${tiles(rows,'No public events match your filters.')}${pager(12,rows)}`);}
-    const t=await tournament(key),mine=!!(u&&t?.owner===u.id);
-    if(!t||(t.status==='Draft'&&!mine))fail('Tournament not found.',404);
-    const [members,teams,teamMembers,matches,rooms,results,teamResults]=await Promise.all([
+    const [t,members,teams,teamMembers,matches,rooms,results,teamResults]=await Promise.all([
+     tournament(key),
      all('SELECT u.id,u.handle,u.name FROM registrations r JOIN users u ON u.id=r.uid WHERE r.tid=? ORDER BY u.handle',key),
      all('SELECT * FROM teams WHERE tid=? ORDER BY slot',key),
      all('SELECT * FROM team_members WHERE tid=? ORDER BY created,uid',key),
@@ -414,6 +453,8 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
      all('SELECT r.* FROM results r JOIN matches m ON m.id=r.mid WHERE m.tid=?',key),
      all('SELECT * FROM team_results WHERE tid=?',key)
     ]);
+    const mine=!!(u&&t?.owner===u.id);
+    if(!t||(t.status==='Draft'&&!mine))fail('Tournament not found.',404);
     const usage=slotUsage(t,members.length,teams.length),fmt=usage;
     const userById=new Map(members.map(p=>[p.id,p])),rosterByTeam=new Map();
     for(const tm of teamMembers){
@@ -444,10 +485,8 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
    }
    if(page==='dashboard'||page==='organizer'||page==='admin'){
     if(!u)return go('/login');
-    const joined=Number((await get('SELECT count(*) n FROM registrations WHERE uid=?',u.id)).n)||0;
-    const squadCount=Number((await get("SELECT count(*) n FROM members WHERE uid=? AND status='member'",u.id)).n)||0;
-    const played=Number((await get('SELECT count(*) n FROM results WHERE uid=?',u.id)).n)||0;
-    const points=Number((await get('SELECT coalesce(sum(score),0) n FROM results WHERE uid=?',u.id)).n)||0;
+    const dashStats=await get("SELECT (SELECT count(*) FROM registrations WHERE uid=?) joined,(SELECT count(*) FROM members WHERE uid=? AND status='member') squads,(SELECT count(*) FROM results WHERE uid=?) played,(SELECT coalesce(sum(score),0) FROM results WHERE uid=?) points",u.id,u.id,u.id,u.id);
+    const joined=Number(dashStats.joined)||0,squadCount=Number(dashStats.squads)||0,played=Number(dashStats.played)||0,points=Number(dashStats.points)||0;
     const orgAccount=isOrganizerAccount(u),approvedOrg=cups.isApprovedOrganizer(u);
     const avatar=`<span class="avatar xl" aria-hidden="true">${esc((u.org_name||u.name||'?').trim().slice(0,1)||'?')}</span>`;
     const roleChip=`<span class="badge open">${esc(u.role)}</span>${u.org_name?` <span class="badge ${approvedOrg?'open':'muted'}">${approvedOrg?'Approved host':'Host locked'}</span>`:''}`;
@@ -480,8 +519,7 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
       const intro=heading('HOST TOURNAMENTS','Organizer workspace','Official Solo, Duo and Squad custom lobbies — with admin-approved hosts, joined-only Room ID & password delivery and mode-specific leaderboards.','tournaments.jpg');
       return show(intro+(u.role==='player'?orgViews.upgradeIntro():`<article class="card"><p class="prose">Staff accounts manage platform approvals and moderation from the staff console.</p><a class="button secondary" href="/admin">Open console</a></article>`));
      }
-     const rows=await list('t.owner=?',[u.id],offset*12);
-     const stat=await get(`SELECT (SELECT count(*) FROM tournaments WHERE owner=?) total,(SELECT count(*) FROM tournaments WHERE owner=? AND status IN ('Published','Registration Closed','Ongoing')) active,(SELECT count(*) FROM tournaments WHERE owner=? AND status='Completed') done,(SELECT count(*) FROM registrations r JOIN tournaments t ON t.id=r.tid WHERE t.owner=?) signups`,u.id,u.id,u.id,u.id);
+     const [rows,stat]=await Promise.all([list('t.owner=?',[u.id],offset*12),get(`SELECT (SELECT count(*) FROM tournaments WHERE owner=?) total,(SELECT count(*) FROM tournaments WHERE owner=? AND status IN ('Published','Registration Closed','Ongoing')) active,(SELECT count(*) FROM tournaments WHERE owner=? AND status='Completed') done,(SELECT count(*) FROM registrations r JOIN tournaments t ON t.id=r.tid WHERE t.owner=?) signups`,u.id,u.id,u.id,u.id)]);
      if(!approvedOrg){
       const request=await get('SELECT * FROM organizer_requests WHERE uid=? ORDER BY created DESC LIMIT 1',u.id);
       const existing=Number(stat.total)?`<section><div class="section-head"><div><p class="eyebrow">Existing events</p><h2>My tournaments</h2><p>You can finish or cancel already-published events while new creation and publishing stay locked.</p></div></div>${tiles(rows,'')}${pager(12,rows)}</section>`:'';
@@ -494,21 +532,27 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
       ${createPanel}
       <section><div class="section-head"><div><p class="eyebrow">Workspace</p><h2>My tournaments</h2></div></div>${tiles(rows,'Create your first tournament above.')}${pager(12,rows)}</section>`);
     }
-    const rows=await list('EXISTS (SELECT 1 FROM registrations r WHERE r.tid=t.id AND r.uid=?)',[u.id],offset*12);
-    const [invites,activeJoined]=await Promise.all([
+    const activeFilter="('Published','Registration Closed','Ongoing')";
+    const [rows,invites,activeJoined,lobbyTeams,lobbyMatches]=await Promise.all([
+     list('EXISTS (SELECT 1 FROM registrations r WHERE r.tid=t.id AND r.uid=?)',[u.id],offset*12),
      all("SELECT m.sid,s.name FROM members m JOIN squads s ON s.id=m.sid WHERE m.uid=? AND m.status='pending' AND m.invited=1",u.id),
      all(`SELECT t.id,t.title,t.mode,t.starts,u.name organizer,u.org_name FROM tournaments t JOIN users u ON u.id=t.owner
-      WHERE t.status IN ('Published','Registration Closed','Ongoing') AND EXISTS(SELECT 1 FROM registrations r WHERE r.tid=t.id AND r.uid=?) ORDER BY t.starts LIMIT 6`,u.id)
+      WHERE t.status IN ${activeFilter} AND EXISTS(SELECT 1 FROM registrations r WHERE r.tid=t.id AND r.uid=?) ORDER BY t.starts LIMIT 6`,u.id),
+     all(`SELECT m.tid,tm.name FROM team_members m JOIN teams tm ON tm.id=m.team_id WHERE m.uid=? AND EXISTS(
+      SELECT 1 FROM tournaments t JOIN registrations r ON r.tid=t.id AND r.uid=m.uid WHERE t.id=m.tid AND t.status IN ${activeFilter})`,u.id),
+     all(`SELECT tid,title,starts,sent,room_id,room_pass FROM (
+      SELECT m.tid,m.title,m.starts,coalesce(mr.sent,0) sent,mr.room_id,mr.room_pass,
+       ROW_NUMBER() OVER (PARTITION BY m.tid ORDER BY m.starts,m.id) rn
+      FROM matches m LEFT JOIN match_rooms mr ON mr.mid=m.id
+      WHERE coalesce(mr.status,'scheduled')<>'finished' AND EXISTS(
+       SELECT 1 FROM tournaments t JOIN registrations r ON r.tid=t.id AND r.uid=? WHERE t.id=m.tid AND t.status IN ${activeFilter})
+     ) upcoming WHERE rn=1`,u.id)
     ]);
-    const lobbyItems=[];
-    for(const t of activeJoined){
-     const [team,nm]=await Promise.all([
-      get('SELECT tm.name FROM team_members m JOIN teams tm ON tm.id=m.team_id WHERE m.tid=? AND m.uid=?',t.id,u.id),
-      get(`SELECT m.title,m.starts,mr.sent,mr.room_id,mr.room_pass FROM matches m LEFT JOIN match_rooms mr ON mr.mid=m.id WHERE m.tid=? AND coalesce(mr.status,'scheduled')<>'finished' ORDER BY m.starts,m.id LIMIT 1`,t.id)
-     ]);
-     const sent=!!nm&&Number(nm.sent)===1;
-     lobbyItems.push({...t,teamName:team?.name||'',nextMatch:nm?{title:nm.title,starts:nm.starts,sent,room_id:sent?nm.room_id:'',room_pass:sent?nm.room_pass:''}:null});
-    }
+    const teamByTid=new Map(lobbyTeams.map(x=>[x.tid,x.name])),matchByTid=new Map(lobbyMatches.map(x=>[x.tid,x]));
+    const lobbyItems=activeJoined.map(t=>{
+     const nm=matchByTid.get(t.id),sent=!!nm&&Number(nm.sent)===1;
+     return {...t,teamName:teamByTid.get(t.id)||'',nextMatch:nm?{title:nm.title,starts:nm.starts,sent,room_id:sent?nm.room_id:'',room_pass:sent?nm.room_pass:''}:null};
+    });
     const invitePanel=invites.length?`<section class="panel invites"><div><p class="eyebrow">Squad invites</p><h2>${invites.length} squad${invites.length===1?'':'s'} want${invites.length===1?'s':''} you</h2></div>${invites.map(i=>`<div class="row"><span class="row-lead"><a class="person" href="/squads/${esc(i.sid)}">${esc(i.name)}</a></span><span class="actions">${form(`/squads/${i.sid}/accept`,'','Accept','inline primary')}${form(`/squads/${i.sid}/leave`,'','Decline','inline')}</span></div>`).join('')}</section>`:'';
     return show(`<section class="dash-hero"><div class="dash-id">${avatar}<div><p class="eyebrow">Personal workspace</p><h1>Welcome back, ${esc(u.name)}.</h1><p class="card-meta">@${esc(u.handle)} ${roleChip} <span>${joined} tournament${joined===1?'':'s'} joined</span></p></div></div>${dashActions}${quick([['Tournaments',joined],['Squads',squadCount],['Matches scored',played],['Career points',points]])}</section>
      ${tv.joinedLobbyPanel(lobbyItems)}
@@ -519,17 +563,29 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
     const p=await get('SELECT id,name,handle,bio,created,role,ff_uid,game_role,instagram,youtube,org_name,org_status FROM users WHERE handle=?',key);
     if(!p)fail('Profile not found.',404);
     const isOrg=!!p.org_name||p.role==='organizer';
-    const rows=await list(isOrg?"t.owner=? AND t.status<>'Draft' AND t.private=0":"t.status='Completed' AND t.private=0 AND EXISTS(SELECT 1 FROM registrations r WHERE r.tid=t.id AND r.uid=?)",[p.id],offset*12);
-    const memberships=await all("SELECT s.id,s.name FROM members m JOIN squads s ON s.id=m.sid WHERE m.uid=? AND m.status='member' ORDER BY s.name LIMIT 20",p.id);
+    const [rows,memberships]=await Promise.all([
+     list(isOrg?"t.owner=? AND t.status<>'Draft' AND t.private=0":"t.status='Completed' AND t.private=0 AND EXISTS(SELECT 1 FROM registrations r WHERE r.tid=t.id AND r.uid=?)",[p.id],offset*12),
+     all("SELECT s.id,s.name FROM members m JOIN squads s ON s.id=m.sid WHERE m.uid=? AND m.status='member' ORDER BY s.name LIMIT 20",p.id)
+    ]);
     const orgLine=p.org_name?`<p class="card-meta">${ic('lock')} Organizer name: <b>${esc(p.org_name)}</b> · Contact: ${esc(p.name)} ${p.org_status==='approved'?'<span class="badge open">Approved host</span>':''}</p>`:'';
     return show(`<section class="dash-hero"><div class="dash-id"><span class="avatar xl" aria-hidden="true">${esc(((p.org_name||p.name)||'?').trim().slice(0,1)||'?')}</span><div><p class="eyebrow">Public profile</p><h1>${esc(p.org_name||p.name)}</h1><p class="card-meta">@${esc(p.handle)} <span class="badge open">${esc(p.role)}</span> <span>Free Fire · Joined ${esc(p.created.slice(0,10))}</span></p>${orgLine}</div></div></section><article class="card"><p class="prose">${esc(p.bio)||'No introduction yet.'}</p>${p.game_role||p.ff_uid?`<p class="card-meta">${p.game_role?`<span class="badge open">${esc(p.game_role)}</span> `:''}${p.ff_uid?`<span class="uid-chip">Free Fire UID · ${esc(p.ff_uid)}</span>`:''}</p>`:''}${creatorLinks(p)}<h3>Squads</h3>${memberships.length?`<ul class="chips">${memberships.map(s=>`<li><a class="person" href="/squads/${esc(s.id)}">${esc(s.name)}</a></li>`).join('')}</ul>`:'<p>No public squad memberships.</p>'}</article><section><div class="section-head"><div><p class="eyebrow">History</p><h2>${isOrg?'Events organized':'Tournaments'}</h2></div></div>${tiles(rows,'No public tournament history yet.')}${pager(12,rows)}</section>`);
    }
    if(page==='squads'){
-    if(!key){const agents=await all("SELECT u.id,u.name,u.handle,u.bio,u.ff_uid,u.game_role,u.instagram FROM users u WHERE u.role='player' AND u.lft=1 AND NOT EXISTS(SELECT 1 FROM members m WHERE m.uid=u.id AND m.status='member') ORDER BY u.created DESC,u.handle LIMIT 12"),owned=u?.role==='player'?await all("SELECT s.id,s.name,s.recruiting,s.capacity,(SELECT count(*) FROM members m WHERE m.sid=s.id AND m.status='member') count FROM squads s WHERE s.owner=? ORDER BY s.name,s.id",u.id):[],mySquads=owned.filter(s=>s.recruiting&&s.count<s.capacity),myLft=u?.role==='player'?(await get('SELECT lft FROM users WHERE id=?',u.id)).lft:0;const filters=['TRUE'],args=[];for(const [k,col] of [['q','name'],['language','language']]){const v=url.searchParams.get(k)?.slice(0,60);if(v){filters.push(`instr(lower(${col}),lower(?))>0`);args.push(v);}}const m=url.searchParams.get('mode');if(modes.includes(m)){filters.push('mode=?');args.push(m);}if(url.searchParams.has('recruiting'))filters.push("recruiting=1 AND (SELECT count(*) FROM members WHERE sid=s.id AND status='member')<capacity");const rows=await squadRows(filters.join(' AND '),args,offset*12);
+    if(!key){const filters=['TRUE'],args=[];for(const [k,col] of [['q','name'],['language','language']]){const v=url.searchParams.get(k)?.slice(0,60);if(v){filters.push(`instr(lower(${col}),lower(?))>0`);args.push(v);}}const m=url.searchParams.get('mode');if(modes.includes(m)){filters.push('mode=?');args.push(m);}if(url.searchParams.has('recruiting'))filters.push("recruiting=1 AND (SELECT count(*) FROM members WHERE sid=s.id AND status='member')<capacity");const [agents,owned,myLftRow,rows]=await Promise.all([
+      all("SELECT u.id,u.name,u.handle,u.bio,u.ff_uid,u.game_role,u.instagram FROM users u WHERE u.role='player' AND u.lft=1 AND NOT EXISTS(SELECT 1 FROM members m WHERE m.uid=u.id AND m.status='member') ORDER BY u.created DESC,u.handle LIMIT 12"),
+      u?.role==='player'?all("SELECT s.id,s.name,s.recruiting,s.capacity,(SELECT count(*) FROM members m WHERE m.sid=s.id AND m.status='member') count FROM squads s WHERE s.owner=? ORDER BY s.name,s.id",u.id):Promise.resolve([]),
+      u?.role==='player'?get('SELECT lft FROM users WHERE id=?',u.id):Promise.resolve(null),
+      squadRows(filters.join(' AND '),args,offset*12)
+     ]);
+     const mySquads=owned.filter(s=>s.recruiting&&s.count<s.capacity),myLft=myLftRow?.lft||0;
      const squadConsole=u?.role!=='player'?'':owned.length?`<section class="panel console" id="my-squad"><div><p class="eyebrow">Recruitment</p><h2>Your squad</h2><p>${owned.length===1?'You already own a squad. Delete it from its settings before creating a new one.':'You already own squads. Delete your existing squads from their settings before creating a new one.'}</p></div><div>${owned.map(s=>`<div class="row"><span class="row-lead"><a class="person" href="/squads/${esc(s.id)}">${esc(s.name)}</a><span class="badge ${s.recruiting&&s.count<s.capacity?'open':'muted'}">${s.recruiting&&s.count<s.capacity?'Recruiting':'Closed'}</span></span><span class="actions"><span class="card-meta">${s.count}/${s.capacity} members</span><a class="btn-sm" href="/squads/${esc(s.id)}">Manage squad</a></span></div>`).join('')}</div></section>`:`<section class="panel console" id="create-squad"><div><p class="eyebrow">Recruitment</p><h2>Create a squad</h2><p>One squad per captain — delete your squad from its settings if you want to start a new one.</p></div>${form('/squads',field('name','Squad name')+area('description','Description',600)+field('language','Language','text','required maxlength="30"')+select('mode','Mode',modes)+field('capacity','Maximum members','number','required min="2" max="12" value="4"'),'Create squad','panel form primary')}</section>`;
      return show(heading('FIND YOUR TEAM','SquadLink','Find Free Fire teammates who play the way you do.','squads.jpg')+`<form class="panel filters">${field('q','Squad name','search',`maxlength="60" value="${esc(url.searchParams.get('q')||'')}"`)}${field('language','Language','text',`maxlength="30" value="${esc(url.searchParams.get('language')||'')}"`)}${select('mode','Mode',['All',...modes])}<label class="check"><input name="recruiting" type="checkbox" ${url.searchParams.has('recruiting')?'checked':''}> Recruiting only</label><button class="btn secondary">Search</button></form>${agents.length||u?.role==='player'?`<section><div class="section-head"><div><p class="eyebrow">Free agents</p><h2>Players looking for a team</h2><p>Open players — squad owners can recruit them in one tap.</p></div>${u?.role==='player'&&myLft?form('/lft','<input type="hidden" name="off" value="1">','Stop looking for a team','inline'):''}</div>${u?.role==='player'&&!myLft?`<details class="lft-form"><summary><span class="lft-ic">${ic('users')}</span><span>I am open to recruitment</span><span class="lft-hint">UID · role · optional Instagram</span></summary>${form('/lft',`<p class="card-meta">Show recruiters how to reach you. Your UID and in-game role are required — Instagram is optional.</p><div class="lft-fields">${field('ff_uid','Free Fire UID','text','required maxlength="24" placeholder="Your in-game UID"')}${select('game_role','My in-game role',gameRoles)}${field('instagram','Instagram (optional)','text','maxlength="64" placeholder="insta handle"')}</div>`,'Join the free agents board','panel form primary')}</details>`:''}${agents.length?`<div class="grid">${agents.map(a=>`<article class="card agent"><div class="post-head">${profile(a.name,a.handle)}</div><p class="agent-info">${a.game_role?`<span class="badge open">${esc(a.game_role)}</span>`:''}${a.ff_uid?`<span class="uid-chip">UID ${esc(a.ff_uid)}</span>`:''}${a.instagram?`<a class="ig-link" href="https://instagram.com/${esc(a.instagram)}" rel="noreferrer noopener" target="_blank">@${esc(a.instagram)}</a>`:''}</p><p class="card-meta">${esc(a.bio)||'Ready to compete.'}</p>${mySquads.length?`<div class="actions">${mySquads.map(s=>form(`/squads/${s.id}/invite`,`<input type="hidden" name="player" value="${a.id}">`,`Recruit → ${esc(s.name)}`,'inline primary')).join('')}</div>`:'<p class="card-meta">Squad owners can recruit free agents here.</p>'}</article>`).join('')}</div>`:empty('No free agents right now','Players who flip "open to recruitment" land on this board.','users')}</section>`:''}${rows.length?`<div class="grid">${rows.map(squadCard).join('')}</div>`:empty('No squads found','Try different filters or create a squad to recruit teammates.','users')}${pager(12,rows)}${squadConsole}`);
     }
-    const s=await get('SELECT * FROM squads WHERE id=?',key);if(!s)fail('Squad not found.',404);const mine=s.owner===u?.id,rows=await all("SELECT u.id,u.name,u.handle,m.status,m.invited FROM members m JOIN users u ON m.uid=u.id WHERE sid=? AND (m.status='member' OR ?=1) ORDER BY u.handle LIMIT 50 OFFSET ?",key,Number(mine),offset*50),n=(await get("SELECT count(*) n FROM members WHERE sid=? AND status='member'",key)).n, membership=u&&await get('SELECT status FROM members WHERE sid=? AND uid=?',key,u.id);
+    const s=await get("SELECT s.*,(SELECT count(*) FROM members WHERE sid=s.id AND status='member') n FROM squads s WHERE id=?",key);if(!s)fail('Squad not found.',404);
+    const mine=s.owner===u?.id,[rows,membership]=await Promise.all([
+     all("SELECT u.id,u.name,u.handle,m.status,m.invited FROM members m JOIN users u ON m.uid=u.id WHERE sid=? AND (m.status='member' OR ?=1) ORDER BY u.handle LIMIT 50 OFFSET ?",key,Number(mine),offset*50),
+     u?get('SELECT status FROM members WHERE sid=? AND uid=?',key,u.id):Promise.resolve(null)
+    ]),n=s.n;
     return show(heading('SQUADLINK / '+esc(s.mode),esc(s.name),`${esc(s.language)} · ${n}/${s.capacity} members`)+`<article class="card"><p class="prose">${esc(s.description)}</p><div class="card-top"><span class="badge ${s.recruiting&&n<s.capacity?'open':'muted'}">${s.recruiting&&n<s.capacity?'Recruitment open':'Recruitment closed'}</span></div>${u?.role==='player'&&!mine?(membership?`<div class="actions"><span class="badge muted">Membership: ${esc(membership.status)}</span>${form(`/squads/${key}/leave`,'',membership.status==='member'?'Leave squad':'Withdraw request','inline')}</div>`:s.recruiting&&n<s.capacity?form(`/squads/${key}/request`,'','Request to join','inline primary'):''):''}${u?report('squad:'+key):''}</article><section><div class="section-head"><div><p class="eyebrow">Team</p><h2>Roster${mine?' &amp; requests':''}</h2></div><span class="chip">${n}/${s.capacity} members</span></div>${rows.map(r=>`<div class="row"><span class="row-lead">${profile(r.name,r.handle)}<span class="badge ${r.id===s.owner?'muted':r.status==='member'?'open':'muted'}">${r.id===s.owner?'Owner':r.status==='pending'?(r.invited?'Invited':'Requested'):esc(r.status)}</span></span>${mine&&r.id!==s.owner?`<span class="actions">${r.status==='pending'?form(`/squads/${key}/approve`,`<input type="hidden" name="player" value="${r.id}">`,'Approve','inline primary'):''}${form(`/squads/${key}/remove`,`<input type="hidden" name="player" value="${r.id}">`,r.status==='pending'?'Reject':'Remove','inline danger')}</span>`:''}</div>`).join('')}${pager(50,rows)}</section>${mine?`<section class="panel console"><div><p class="eyebrow">Settings</p><h2>Edit squad</h2></div>${form(`/squads/${key}/edit`,`<label class="field"><span>Name</span><input name="name" value="${esc(s.name)}" required maxlength="60"></label><label class="field"><span>Description</span><textarea name="description" required maxlength="600">${esc(s.description)}</textarea></label><label class="check"><input type="checkbox" name="recruiting" value="yes" ${s.recruiting?'checked':''}> Open recruitment</label>`,'Save squad')}<div class="danger-zone"><div><p class="eyebrow danger-eyebrow">Danger zone</p><h3>Delete squad</h3><p class="card-meta">Permanently deletes this squad, removes every member and cancels pending requests and invitations. Once deleted, you can create a new squad.</p></div>${form(`/squads/${key}/delete`,`<label class="check"><input type="checkbox" name="confirm" value="yes" required> I understand this permanently deletes ${esc(s.name)}</label>`,'Delete squad','form danger')}</div></section>`:''}`);
    }
    if(page==='rankings'){const type=url.searchParams.get('type')==='organizers'?'organizers':'players',rows=await rank(type,offset*20);return show(heading('COMPETITIVE STANDINGS','Rankings',type==='players'?'Player standings sum official points from completed public tournaments — Solo placement + eliminations, and individual eliminations in Duo/Squad. Ties: eliminations, then username.':'Organizer standings count completed tournaments. Ties are ordered by username.','rankings.jpg')+`<div class="tabs"><a href="/rankings"${type==='players'?' class="on" aria-current="page"':''}>Top players</a><a href="/rankings?type=organizers"${type==='organizers'?' class="on" aria-current="page"':''}>Top organizers</a></div><section>${rows.length?`<div class="table-wrap"><table class="data"><thead><tr><th scope="col">Rank</th><th scope="col">${type==='players'?'Player':'Organizer'}</th><th scope="col">${type==='players'?'Score':'Events completed'}</th></tr></thead><tbody>${rows.map((r,i)=>`<tr><td class="num">#${offset*20+i+1}</td><td>${profile(r.name,r.handle)}</td><td class="num">${r.score} ${type==='players'?'points':'completed'}</td></tr>`).join('')}</tbody></table></div>`:empty('No standings yet','Standings are calculated only from completed tournaments.','chart')}${pager(20,rows)}</section>`);}
@@ -538,7 +594,7 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
     const info={about:['About','BlazeZoneX is an independent Free Fire community and tournament platform.'],guidelines:['Community Guidelines','Play fairly. Do not harass other users, impersonate organizers, cheat, or share private information. Report problems to moderation.'],privacy:['Privacy Policy','Email addresses are used for account sign-in and are not shown publicly. Your profile, posts, rosters and tournament activity may be public. Passwords are stored as salted hashes. Do not post private information.'],terms:['Terms of Service','Participation is free. Do not collect entry fees, offer cash prizes through the platform, or publish misleading event details.'],contact:['Contact / Report an Issue','Use the report form to contact platform moderators.']};if(!Object.hasOwn(info,key))fail('Not found.',404);const [title,desc]=info[key];return show(heading('INFO',title,desc)+(key==='contact'?(u?report('platform'):'<p><a class="button secondary" href="/login">Sign in to send a report</a></p>'):''));
    }
    fail('Page not found.',404);
-  }catch(e){if(!e.status){console.error('Request failed:',e.message||e.code||e.name);if(e.stack)console.error(e.stack);if(/column|does not exist|42703|42P01|no such table/i.test(`${e.message||''} ${e.code||''}`))console.error('Schema mismatch hint: apply every file in supabase/migrations/ to the connected database (see docs/SUPABASE.md).');}html(`<div class="narrow"><div class="panel alert-card"><span class="alert-icon">${ic('alert')}</span><p class="eyebrow danger-eyebrow">Error ${e.status||500}</p><h1>Something needs your attention</h1><p class="lede">${esc(e.status?e.message:'An unexpected error occurred. Try again shortly.')}</p><a class="button secondary" href="/">Back to home</a></div></div>`,e.status||500);}
+  }catch(e){if(!e.status){console.error('Request failed:',e.message||e.code||e.name);if(e.stack)console.error(e.stack);if(/column|does not exist|42703|42P01|no such table/i.test(`${e.message||''} ${e.code||''}`))console.error('Schema mismatch hint: apply every file in supabase/migrations/ to the connected database (see docs/SUPABASE.md).');}await html(`<div class="narrow"><div class="panel alert-card"><span class="alert-icon">${ic('alert')}</span><p class="eyebrow danger-eyebrow">Error ${e.status||500}</p><h1>Something needs your attention</h1><p class="lede">${esc(e.status?e.message:'An unexpected error occurred. Try again shortly.')}</p><a class="button secondary" href="/">Back to home</a></div></div>`,e.status||500);}
  });
  return {server,db};
 }

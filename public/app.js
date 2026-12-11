@@ -42,6 +42,39 @@
   var main = document.getElementById('content');
   var navCache = new Map();
   var navToken = 0;
+  var NAV_TTL = 20000, NAV_MAX = 12, MAX_PREFETCH = 2;
+  var inFlight = 0;
+  var conn = navigator.connection || {};
+  var saveData = !!conn.saveData || /2g/.test(conn.effectiveType || '');
+  var canHover = !window.matchMedia || window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+
+  function cachedPage(fetchKey) {
+    var hit = navCache.get(fetchKey);
+    if (!hit) return null;
+    if (Date.now() - hit.at > NAV_TTL) { navCache.delete(fetchKey); return null; }
+    return hit.promise;
+  }
+
+  function fetchPage(fetchKey) {
+    inFlight++;
+    var promise = fetch(fetchKey, { credentials: 'same-origin' }).then(function (res) {
+      if (!res.ok) throw new Error('http ' + res.status);
+      return res.text().then(function (html) {
+        return { html: html, redirected: res.redirected, finalUrl: res.url };
+      });
+    }).then(function (page) {
+      inFlight--;
+      return page;
+    }, function (err) {
+      inFlight--;
+      // Never retain rejected promises: a transient failure must not poison the URL.
+      var hit = navCache.get(fetchKey);
+      if (hit && hit.promise === promise) navCache.delete(fetchKey);
+      throw err;
+    });
+    navCache.set(fetchKey, { at: Date.now(), promise: promise });
+    return promise;
+  }
 
   function isDocLink(a) {
     if (!a || !a.href || a.target === '_blank' || a.hasAttribute('download')) return null;
@@ -55,14 +88,11 @@
   }
 
   function prefetch(key) {
+    if (saveData || inFlight >= MAX_PREFETCH) return;
     var fetchKey = key.split('#')[0];
-    if (navCache.has(fetchKey)) return;
-    navCache.set(fetchKey, fetch(fetchKey, { credentials: 'same-origin' }).then(function (res) {
-      if (!res.ok) throw new Error('http ' + res.status);
-      return res.text().then(function (html) {
-        return { html: html, redirected: res.redirected, finalUrl: res.url };
-      });
-    }));
+    if (cachedPage(fetchKey)) return;
+    if (navCache.size >= NAV_MAX) navCache.delete(navCache.keys().next().value);
+    fetchPage(fetchKey).catch(function () {});
   }
 
   function skeleton() {
@@ -104,13 +134,7 @@
     var token = ++navToken;
     var fetchKey = key.split('#')[0];
     var wait = setTimeout(skeleton, 130);
-    var entry = navCache.get(fetchKey) || fetch(fetchKey, { credentials: 'same-origin' }).then(function (res) {
-      if (!res.ok) throw new Error('http ' + res.status);
-      return res.text().then(function (html) {
-        return { html: html, redirected: res.redirected, finalUrl: res.url };
-      });
-    });
-    navCache.set(fetchKey, entry);
+    var entry = cachedPage(fetchKey) || fetchPage(fetchKey);
     entry.then(function (page) {
       clearTimeout(wait);
       if (token !== navToken) return;
@@ -179,16 +203,32 @@
       if (header) header.removeAttribute('data-nav');
       navigate(key, true);
     });
-    document.addEventListener('mouseover', function (e) {
-      var a = e.target.closest ? e.target.closest('a[href]') : null;
-      var key = isDocLink(a);
-      if (key) prefetch(key);
-    });
-    document.addEventListener('touchstart', function (e) {
-      var a = e.target.closest ? e.target.closest('a[href]') : null;
-      var key = isDocLink(a);
-      if (key) prefetch(key);
-    }, { passive: true });
+    if (canHover && !saveData) {
+      var intent = null, intentLink = null;
+      var clearIntent = function () {
+        if (intent) clearTimeout(intent);
+        intent = null; intentLink = null;
+      };
+      document.addEventListener('mouseover', function (e) {
+        var a = e.target.closest ? e.target.closest('a[href]') : null;
+        if (a === intentLink) return;
+        clearIntent();
+        var key = isDocLink(a);
+        if (!key || a.hasAttribute('data-no-prefetch')) return;
+        intentLink = a;
+        intent = setTimeout(function () { intent = null; prefetch(key); }, 90);
+      });
+      document.addEventListener('mouseout', function (e) {
+        if (intentLink && (e.target === intentLink || (intentLink.contains && intentLink.contains(e.target)))) clearIntent();
+      });
+      document.addEventListener('focusin', function (e) {
+        var a = e.target.closest ? e.target.closest('a[href]') : null;
+        var key = isDocLink(a);
+        if (key) prefetch(key);
+      });
+    }
+    document.addEventListener('submit', function () { navCache.clear(); });
+    document.addEventListener('visibilitychange', function () { if (document.hidden) navCache.clear(); });
     window.addEventListener('popstate', function () {
       navigate(location.pathname + location.search + location.hash, false);
     });
@@ -253,6 +293,7 @@
     if (m > 0) return m + 'm ' + s + 's';
     return s + 's';
   }
+  var clockTimer = null;
   function tick() {
     var now = Date.now();
     for (var i = 0; i < clocks.length; i++) {
@@ -261,19 +302,35 @@
       var away = at - now;
       if (!at || away < -86400000 || away > 1209600000) continue;
       var label = el.getAttribute('data-cd-label') || 'starts';
-      el.textContent = away > 0 ? label + ' in ' + fmt(away) : 'live now';
-      el.classList.add('cd');
-      if (away > 0 && away < 86400000) el.classList.add('soon');
+      var next = away > 0 ? label + ' in ' + fmt(away) : 'live now';
+      if (el.textContent !== next) el.textContent = next;
+      if (!el.classList.contains('cd')) el.classList.add('cd');
+      if (away > 0 && away < 86400000 && !el.classList.contains('soon')) el.classList.add('soon');
     }
   }
-  collect(); tick();
-  if (clocks.length) setInterval(tick, 1000);
+  function syncClocks() {
+    collect(); tick();
+    if (clocks.length && !clockTimer) clockTimer = setInterval(tick, 1000);
+    else if (!clocks.length && clockTimer) { clearInterval(clockTimer); clockTimer = null; }
+  }
+  syncClocks();
   if (window.MutationObserver) {
     var refresh = null;
-    new MutationObserver(function () {
-      clearTimeout(refresh);
-      refresh = setTimeout(function () { collect(); tick(); }, 200);
-    }).observe(main || document.body, { childList: true });
+    new MutationObserver(function (mutations) {
+      // Countdown/copy text updates are text-node childList mutations; only real
+      // element insertions (SPA swap, dynamic UI) require re-collecting clocks.
+      for (var i = 0; i < mutations.length; i++) {
+        var added = mutations[i].addedNodes;
+        for (var j = 0; j < added.length; j++) {
+          var node = added[j];
+          if (node.nodeType === 1 && node.tagName !== 'TEXTAREA') {
+            clearTimeout(refresh);
+            refresh = setTimeout(syncClocks, 120);
+            return;
+          }
+        }
+      }
+    }).observe(main || document.body, { childList: true, subtree: true });
   }
 
   /* ----- Forms: prevent double submits, show busy state ----- */

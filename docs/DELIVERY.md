@@ -40,6 +40,8 @@ See `.env.example` and [SUPABASE.md](SUPABASE.md):
 - `APP_ORIGIN` — exact external HTTPS origin for public deploys; leave unset for the iframe-based Arena preview.
 - `ADMIN_EMAIL` — comma-separated owner email allowlist (only path that grants `admin` automatically). Moderators can still be assigned manually by an operator for report handling only.
 - `DATABASE_URL` / `DATABASE_CA_CERT` — private-schema Postgres with verified TLS; apply `202612110001_tournament_management.sql` before deploying this build.
+- `PGPOOL_MAX` / `PGPOOL_IDLE_MS` / `PGPOOL_CONNECT_MS` — optional Postgres pool tuning (defaults `8` / `60000` / `5000`).
+- `vercel.json` pins the function region to `bom1` so compute sits beside Supabase `ap-south-1`.
 - `CROWNREIGN_VIDEO_ID` — optional 11-character YouTube ID.
 
 On Vercel without `DATABASE_URL`, the default export in `server.mjs` intentionally serves an empty read-only preview and returns HTTP 503 for writes.
@@ -47,11 +49,13 @@ On Vercel without `DATABASE_URL`, the default export in `server.mjs` intentional
 ## Tests actually run
 
 - `npm run lint`: `node --check` across `server.mjs`, `lib/*.mjs`, `public/app.js`, `scripts/*.mjs` and `tests/*.mjs`.
-- `npm test`: HTTP/SQLite suite (`tests/app.test.mjs`), tournament management suite (`tests/tournaments.test.mjs`), full-chain Postgres/PGlite suite under restricted `bzx_app` + RLS denial checks for `anon`/`authenticated` (`tests/postgres.test.mjs`), same-origin/CSRF origin suite, Vercel read-only entry suite, and database TLS trust suite — 24 passing TAP tests across 6 files, 0 failures.
+- `npm test`: HTTP/SQLite suite (`tests/app.test.mjs`), tournament management suite (`tests/tournaments.test.mjs`), full-chain Postgres/PGlite suite under restricted `bzx_app` + RLS denial checks for `anon`/`authenticated` (`tests/postgres.test.mjs`), same-origin/CSRF origin suite, Vercel read-only entry suite, and database TLS trust suite, and performance regression suite (`tests/performance.test.mjs`: 1-RTT reads, advisory-lock writes, warm-pool/TLS config, responsive AVIF/WebP weight, anonymous-cache secrecy/invalidation/TTL, async gzip + immutable asset revalidation) — **30 passing TAP tests across 7 files, 0 failures**.
 - Tournament suite covers: official capacities and forged-capacity clamping, IST day window, JSON/CSV placement parsing, tie-breakers, team placement counted once, permanent organizer name + optional YouTube, request/reject/re-request/approve/withdraw/revoke, moderator & self-approval denial, 2/day + 2-active quotas, named Duo/Squad roster validation and captain withdrawal, random grouping and empty-group cleanup, concurrent last-slot join race, joined-only + rotated room credentials on event and dashboard, host-only finish gate and Solo/Duo/Squad sheets, match delete cleanup, tournament/post/squad hard deletes with `PRAGMA foreign_key_check`, and in-place upgrade of a legacy `results.position NOT NULL` SQLite file.
 - Seeded `/tmp/bzx-preview.sqlite` preview smoke-tested over HTTP: all public pages 200; player/host/admin/locked-organizer logins redirect correctly; anon and logged-in non-joined users never receive sent Room ID/password; joined player sees them on event + dashboard without host sheet access; admin queue approves while organizer decision (403) and self-action (409) are blocked; fresh organizer signup without YouTube → request → admin approval → Open-for-random Duo create (forged `capacity=2` ignored → 48/random) → publish → match → send room → hidden before join / visible on event + dashboard after join → 2nd create 303 / 3rd create 409 → active delete 409 → cancel → confirmed delete → 404 with 0 dependent rows, `foreign_key_check=0` and freed freelist page. Preview log had zero `Request failed:` entries.
 - Live Supabase (`nugouqwioymytxfkqquk`): stage-4 migration applied as `20261211023956` (`blazezonex_tournament_management`) after PGlite verification and checked read-only (16/16 tables with RLS, 5 policies, 20 grants, `results.position` nullable, existing rows untouched).
-- Not run: multi-viewport browser automation, Lighthouse, load testing, email delivery, or an external security audit.
+- Vercel PR #16 preview `dpl_8dJMJL7F77xf7aAoRxM1X4mVNkYh` (commit `8b34a9a`): READY in 8.7s with `regions=["bom1"]` and `originCacheRegion="bom1"` confirmed via deployment API (previously `iad1`). Preview runs the intentional read-only SQLite mode because `DATABASE_URL` is production-scoped.
+- Load benchmark (`npm run bench`) run at realistic volume against both `git archive HEAD` (before) and the optimized tree; results below. Live Supabase stage-5 index migration `20261211134934` applied and verified read-only.
+- Not run: multi-viewport browser automation, Lighthouse, email delivery, or an external security audit.
 
 ## Before a public launch
 
@@ -59,3 +63,36 @@ On Vercel without `DATABASE_URL`, the default export in `server.mjs` intentional
 2. Add edge rate limiting, backup/restore drills and account recovery / email verification if public signups scale; consider Supabase Auth if provider-managed recovery is required.
 3. Run browser checks at 320/375/430px, tablet, 1366px and 1920px plus keyboard/screen-reader review of the format picker, disclosure panels and match sheets.
 4. Add notifications (room-sent / request-approved), dispute holds before deletion, and squad-level global rankings based on pilot feedback.
+
+## Performance investigation (2026-12-11)
+
+### Root causes found
+
+1. **Cross-region topology × transaction amplification (dominant).** Vercel functions ran in `iad1` (US East) while Supabase Postgres is in `ap-south-1` (Mumbai). Worse, `makeDatabase` wrapped *every* standalone `get`/`all`/`run` in `BEGIN` + `SET LOCAL search_path` + `SET LOCAL statement_timeout` + query + `COMMIT` — **5 wire round trips per logical read**. The anonymous home page ran 7 reads **sequentially** = **35 RTTs**; tournament detail = 40 RTTs; the pool allowed only 3 clients and closed idle sockets after 10s, adding fresh TLS handshakes.
+2. **Over-fetching and N+1 reads.** Home fetched `LIMIT 12` then sliced to 3 for four sections; `/dashboard` looped over up to 6 active tournaments issuing 2 queries each; dashboard/admin/profile pages issued independent counts and lists sequentially; several hot filters (`sessions.expires`, `members(uid,status)`, `results(uid)`, open reports, audit ordering, free agents, approved organizers) had no index.
+3. **LCP media.** Five 1536–1672px JPEGs (149–188 KB each) were CSS backgrounds, discovered only after CSS download; home preloaded an unversioned `/arena.jpg` (1-hour cache).
+4. **Main-thread and client waste.** Dynamic HTML used synchronous `gzipSync` per request. `public/app.js` prefetched every hovered/touched internal link as a full SSR document with an unbounded, TTL-less cache that retained rejected promises (mobile taps double-fetched). The countdown `MutationObserver` observed `#content` `childList` while `tick()` rewrote countdown `textContent`, retriggering itself continuously.
+
+### Fixes
+
+- `database.mjs`: standalone statements execute directly on a pooled client (**1 RTT**); hardened `search_path=pg_catalog,blazezonex` + timeouts moved into the Postgres startup packet (custom/PGlite pools get a one-time session `SET`); write `atomic()` keeps `BEGIN` + `pg_advisory_xact_lock(764195,1)` + `COMMIT`/`ROLLBACK` with broken connections discarded; pool defaults `max=8`, `idleTimeoutMillis=60000`, `keepAlive=true` (`PGPOOL_*` overrides). SQLite reads no longer enter the global write queue except while a write transaction is open on that connection.
+- `server.mjs`: home runs 7 exact-limit (`3`) reads in one `Promise.all`; tournament detail fetches the event + all 7 datasets in a single wave; dashboard combines 4 stat reads into 1 and replaces the per-tournament lobby loop with 2 batched queries (`ROW_NUMBER() OVER (PARTITION BY tid …)`), preserving `sent=1` room-credential gating; squad list/detail, player profile and organizer workspace reads parallelized; dynamic HTML compressed with async brotli/gzip; `Server-Timing` header added; 5s/64-entry write-invalidated anonymous-only HTML burst cache (bypassed by any cookie).
+- `schema.sql` + `supabase/migrations/202612110002_performance_indexes.sql`: 7 additive indexes, applied live as `20261211134934`.
+- `lib/media.mjs` + `public/`: 30 responsive AVIF/WebP variants (`640/1024/1536w`) served with content-hashed immutable caching; hero and `.page-jumbo` render `<picture>` with `fetchpriority="high"`; decorative auth panel uses a versioned 35 KB WebP; mobile hero AVIF is **12 KB** vs 167 KB JPEG (-93%), desktop 1536w AVIF **45 KB** (-73%).
+- `public/app.js`: intent-delayed (90 ms) hover/focus prefetch only on hover-capable devices, LRU 12 / 20s TTL / max 2 in flight, Save-Data/2g opt-out, rejected promises evicted, cache cleared on submit/hide; removed duplicate `touchstart` SSR prefetch; countdown observer only reacts to real element insertions, writes only on text change, and the 1s interval runs only while clocks exist. View transitions shortened to 140 ms.
+
+### Measured results (`scripts/benchmark.mjs`, 400 users / 150 tournaments / ~10.8k results, warm pool)
+
+Postgres simulation over PGlite at the previous production topology's cross-region RTT (180 ms/msg, 720 ms handshake on new connections):
+
+| Route | Before (msgs) | After @180ms | After @2ms (`bom1` co-located) | Speedup vs before |
+|---|---|---|---|---|
+| `/` | 6349.3 ms (35) | 196.0 ms | **17.4 ms** | **365×** |
+| `/tournaments` | 908.1 ms (5) | 185.8 ms | **6.2 ms** | **146×** |
+| `/tournaments/:id` | 1817.3 ms (40) | 189.9 ms | **9.7 ms** | **187×** |
+| `/squads` | 1810.9 ms (10) | 185.4 ms | **6.0 ms** | **302×** |
+| `/rankings` | 912.5 ms (5) | 189.3 ms | **10.4 ms** | **88×** |
+| `/community` | 909.2 ms (5) | 185.2 ms | **4.9 ms** | **186×** |
+| 40 mixed concurrent | 16366 ms | 3287 ms | **257 ms** | **64×** |
+
+All three runs use an identical warm `max=8` pool for like-for-like comparison (the old production pool was actually `max=3` with 10s idle teardown, so real "before" latency was worse still). At a conservative 20 ms RTT, the optimized tree serves home in 35.4 ms, tournament detail in 28.9 ms and every list route in 23.7–28.6 ms. Local warm SQLite p50 stays ~1.3–4.3 ms across public routes (~330–380 req/s mixed), and repeat anonymous views are served from the burst cache with **0 database queries** (`Server-Timing: hit`). Seeded HTTP smoke re-verified room secrecy for anonymous, non-joined and joined/teammate accounts on both the event page and dashboard.
