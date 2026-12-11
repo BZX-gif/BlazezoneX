@@ -5,6 +5,21 @@
   root.classList.add('js');
   var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  /* ----- Route announcer: tells screen readers which page loaded after an SPA swap ----- */
+  var routeLive = document.getElementById('route-live');
+  if (!routeLive) {
+    routeLive = document.createElement('p');
+    routeLive.id = 'route-live';
+    routeLive.className = 'route-live';
+    routeLive.setAttribute('role', 'status');
+    routeLive.setAttribute('aria-live', 'polite');
+    routeLive.setAttribute('aria-atomic', 'true');
+    document.body.appendChild(routeLive);
+  }
+  function announceRoute(title) {
+    if (routeLive) routeLive.textContent = title ? title + ' loaded' : 'Page loaded';
+  }
+
   /* ----- Mobile navigation drawer ----- */
   var header = document.querySelector('.site-header');
   var toggle = document.querySelector('.nav-toggle');
@@ -128,11 +143,23 @@
         if (next[a.getAttribute('href')]) { a.classList.add('current'); a.setAttribute('aria-current', 'page'); }
         else { a.classList.remove('current'); a.removeAttribute('aria-current'); }
       });
+      var heading = main.querySelector('h1');
+      var label = (heading && heading.textContent || '').replace(/\s+/g, ' ').trim();
       if (location.hash) {
         var target = document.querySelector(location.hash);
-        if (target) { target.scrollIntoView(); return; }
+        if (target) {
+          target.scrollIntoView();
+          // Deep links still need programmatic focus or the hash target is invisible to AT.
+          if (!target.hasAttribute('tabindex') && !/^(A|BUTTON|INPUT|SELECT|TEXTAREA)$/.test(target.tagName)) target.setAttribute('tabindex', '-1');
+          target.focus({ preventScroll: true });
+          announceRoute(label);
+          return;
+        }
       }
       window.scrollTo(0, 0);
+      // Focus the landmark (not the h1) so the page title and landmark are both announced.
+      main.focus({ preventScroll: true });
+      announceRoute(label);
     };
     if (document.startViewTransition && !reduce) document.startViewTransition(apply);
     else apply();
@@ -390,6 +417,7 @@
     var done = function () {
       b.textContent = 'Copied!';
       b.classList.add('copied');
+      announceRoute('Copied to clipboard');
       setTimeout(function () { b.textContent = restore; b.classList.remove('copied'); }, 1400);
     };
     if (navigator.clipboard && navigator.clipboard.writeText) {

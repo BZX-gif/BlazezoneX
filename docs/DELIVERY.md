@@ -61,13 +61,13 @@ On Vercel without `DATABASE_URL`, the default export in `server.mjs` intentional
 - Live Supabase stage-6 migration applied as `20261211160710` (`blazezonex_competitor_toolkit`): 17/17 RLS tables, 1 new policy, 4 `bzx_app` grants, 2 FKs, 2 indexes, both SquadLink columns, anonymous/authenticated denial and unchanged existing row counts verified. PR #19 feature preview `dpl_CE5yPS1bbkREVcsEadHVcMFtdqev` (`9640437`) READY in 7.8s in `bom1`.
 - Load benchmark (`npm run bench`) run at realistic volume against both `git archive HEAD` (before) and the optimized tree; results below. Live Supabase stage-5 index migration `20261211134934` applied and verified read-only.
 - **Circuit OS browser verification (2026-12-11):** Chromium 158 completed 65 route/viewport audits at 320/375/430/768/1024/1366/1920px with zero page-level overflow, duplicate IDs, unlabelled controls or console errors. Real same-document SPA transitions, mobile keyboard navigation, no-JS 320px navigation, signup role/password controls, filters/code lookup, organizer format switching, cancellation disclosure, native-button keyboard copy, player/organizer/host/admin screens, and anon/non-joined/joined room secrecy passed. Full evidence and capture notes: [DESIGN.md](DESIGN.md).
-- Not run: Lighthouse, email delivery, a dedicated screen-reader pass, real-device iOS/Android testing, or an external security audit.
+- Automated a11y: axe-core 4.14 (WCAG 2.1 A/AA + best practice) now reports zero violations across 30 anonymous/player/organizer/admin route combinations, and a full-document contrast pass reports no failures. A **manual screen-reader session** and real-device iOS/Android testing remain unrun (see Before a public launch).
 
 ## Before a public launch
 
 1. Set `ADMIN_EMAIL`, `DATABASE_URL` and `APP_ORIGIN` in Vercel, apply migrations through stage 7 first, and run the smoke checklist in `docs/SUPABASE.md`.
 2. Add edge rate limiting, backup/restore drills and account recovery / email verification if public signups scale; consider Supabase Auth if provider-managed recovery is required.
-3. Complete a dedicated assistive-technology screen-reader review and real-device iOS Safari / Android Chrome sanity pass; the automated 320–1920px Chromium and keyboard matrix is recorded in [DESIGN.md](DESIGN.md).
+3. Complete a **manual** assistive-technology screen-reader review and real-device iOS Safari / Android Chrome sanity pass. The automated 320–1920px Chromium matrix, the axe-core/contrast audit and the SPA focus checks are recorded in [DESIGN.md](DESIGN.md); automated tooling cannot substitute for listening to a screen reader.
 4. Add notifications (room-sent / request-approved), dispute holds before deletion, and squad-level global rankings based on pilot feedback.
 
 ## Performance investigation (2026-12-11)
@@ -130,3 +130,21 @@ Behaviour preserved deliberately: tournament hosting still requires the immutabl
 Verification: `npm run lint`, `git diff --check`, and **38/38 TAP tests across 9 files** pass, including the new admin-superset HTTP/SQLite lifecycle and negative-authorization suite plus restricted-`bzx_app` PGlite parity. A dedicated Chromium 158 run against a freshly seeded demo database completed **24 responsive/accessibility audits with 19 real interactions and zero console, page or HTTP errors**, covering the admin console launcher, player dashboard, organizer workspace, LFT free-agent visibility, cross-account invite/accept/leave/request, admin-owned squad creation and recruitment, Solo and Open-for-random join/withdraw, admin event creation and host control room, the combined public career profile, safe post-login deep links, and 390px/320px layout on every admin-facing screen.
 
 Production rollout: PR #21 merged as `907e22c`; stage 7 (`blazezonex_admin_superset`, version `20261211165527`) was applied to Supabase **before** deploy and the live `users_free_agents` predicate was confirmed as `role IN ('player','admin') AND lft=1`. Production `dpl_F7n1Lk3bFDMDMxBPAYgxeWSCttoY` is READY/PROMOTED in `bom1` (`blazezonex.vercel.app`) after a 10.5s build, and the PR's Vercel preview check passed on commit `9db6be1`.
+
+## Accessibility audit (2026-12-11)
+
+Ran axe-core 4.14.1 (WCAG 2.0/2.1 A + AA plus the shared best-practice pack) in Chromium 158 against 30 anonymous / player / organizer / admin route combinations, plus a custom full-document contrast pass that scrolls every page so offscreen text is measured too.
+
+Baseline findings and fixes:
+
+| Finding | Root cause | Fix |
+|---|---|---|
+| 94 × `label-content-name-mismatch` | Logo `aria-label="BlazeZoneX home"` omitted the visible "Esports network" tagline; search link and copy buttons had labels that omitted visible text | Logo is `BLAZEZONEX home` with the decorative tagline `aria-hidden`; search link is named by its visible text with the ⌘K hint hidden; copy buttons include the value they copy |
+| 18 × `heading-order` | Footer groups used `h4` after page `h1`; tournament cards and the profile bio card jumped `h1 → h3` | Footer uses `h2`; listings gain an `h2` ("Tournament listings") above card `h3`s; profile bio card gains a visually-hidden `h2` |
+| `color-contrast` | Header kbd hint, footer base line, `--dim` token and the decorative "Creator spotlight" label sat between 3.2:1 and 4.0:1 | Raised to ≥4.5:1 (`--dim` → `#8b95ab`, footer `#8e99b2`) and hid the decorative label from AT |
+
+Two real bugs were found **only** by checking, not by trusting the tooling: axe's own on-screen text computation reads `aria-label`, so the lobby-fill percentage label was silently breaking card heading order; and a first-pass edit referenced a nonexistent `room` variable inside the dashboard match-access panel, which would have thrown a 500 for joined players. The contrast script likewise produced false positives for gradient-clipped display type and `color-mix()` chips until it resolved both.
+
+Client-side behaviour added: after every SPA navigation focus moves to `<main>` (now `tabindex="-1"`) and a dedicated polite live region announces "<page heading> loaded"; in-page hash links focus the target panel; copy actions announce their result. The skip link was verified to work with JavaScript disabled.
+
+Result: **zero axe violations across all 30 combinations and no contrast failures**; 39/39 tests pass, including a new `tests/accessibility.test.mjs` that freezes the SSR structure the audit depends on.
