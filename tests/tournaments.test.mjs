@@ -241,6 +241,8 @@ test('joined-only Room ID & password, host-only finish gate and Solo / Duo / Squ
  // --- SOLO ---
  const solo=await app.createCup(host.cookie,{title:'Prime Solo',mode:'Solo'});
  await status(`${solo.path}/status`,303,{status:'Published'},host.cookie);
+ const scheduleForm=await html(solo.path,host.cookie);
+ assert.ok(scheduleForm.includes('value="Match 1"></label><label class="field"><span>Match start (IST)</span><input name="starts"'),'default match title must not swallow the match-start label');
  for(const p of roster.slice(0,3))await status(`${solo.path}/join`,303,{},p.cookie);
  await status(`${solo.path}/match`,303,{title:'Solo M1',starts:future(121),placement:'12,9,8',kill_points:1},host.cookie);
  const soloMid=db.prepare('SELECT id FROM matches WHERE tid=?').get(solo.tid).id;
