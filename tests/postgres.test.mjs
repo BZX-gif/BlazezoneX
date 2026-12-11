@@ -12,6 +12,7 @@ test('PostgreSQL migration and server routes under the restricted database role'
  const files=(await readdir(dir)).filter(f=>f.endsWith('.sql')).sort();
  assert.ok(files.includes('202612110001_tournament_management.sql'));
  assert.ok(files.includes('202612110003_competitor_toolkit.sql'));
+ assert.ok(files.includes('202612110004_admin_superset.sql'));
  const migrations=files.map(f=>readFileSync(new URL(f,dir),'utf8')).join('\n');
  await db.exec('CREATE ROLE anon; CREATE ROLE authenticated; BEGIN;'+migrations+'COMMIT;');
  await db.exec('SET ROLE anon');
@@ -25,6 +26,8 @@ test('PostgreSQL migration and server routes under the restricted database role'
 
  const nullable=await db.query("SELECT is_nullable FROM information_schema.columns WHERE table_schema='blazezonex' AND table_name='results' AND column_name='position'");
  assert.equal(nullable.rows[0].is_nullable,'YES','team member elimination rows use position=NULL');
+ const freeAgentIndex=await db.query("SELECT pg_get_indexdef('blazezonex.users_free_agents'::regclass) definition");
+ assert.match(freeAgentIndex.rows[0].definition,/'player'/);assert.match(freeAgentIndex.rows[0].definition,/'admin'/);
 
  await db.exec('SET ROLE bzx_app');
  const {server}=createApp(undefined,'',{pool:{connect:async()=>({query:db.query.bind(db),release(){}})},adminEmail:'owner@example.org'});
@@ -45,12 +48,16 @@ test('PostgreSQL migration and server routes under the restricted database role'
   const response=await status('/signup',303,{email:handle+'@example.org',name:handle,handle,role,password:'a proper test password',...(role==='organizer'?{org_name:`${handle} Official`}:{}),...extra});
   return response.headers.get('set-cookie').split(';')[0];
  }
- const owner=await signup('owner','organizer',{email:'owner@example.org',org_name:'BZX PG Ops'});
+ const owner=await signup('owner','player',{email:'owner@example.org'});
+ assert.match(await html('/organizer',owner),/action="\/upgrade"/);
+ await status('/upgrade',303,{org_name:'BZX PG Ops',ff_uid:'9988776655'},owner);
+ assert.deepEqual(await one("SELECT role,org_name,org_status FROM blazezonex.users WHERE handle='owner'"),{role:'admin',org_name:'BZX PG Ops',org_status:'approved'});
  const organizer=await signup('organizer','organizer',{org_name:'PG Esports',instagram:'pg.esports'});
  const player=await signup('player','player');
  const mate=await signup('mate','player');
  const p3=await signup('third','player');
  const p4=await signup('fourth','player');
+ const p5=await signup('fifth','player');
  const uid=async h=>(await one('SELECT id FROM blazezonex.users WHERE handle=$1',[h])).id;
 
  // Locked organizer cannot create; admin approves request; YouTube stays optional.
@@ -69,6 +76,7 @@ test('PostgreSQL migration and server routes under the restricted database role'
  const path=draft.headers.get('location').split('?')[0],tid=path.split('/').pop();
  assert.equal((await one('SELECT capacity FROM blazezonex.tournaments WHERE id=$1',[tid])).capacity,48);
  await status(path+'/status',303,{status:'Published'},organizer);
+ await status(path+'/join',303,{},owner);await status(path+'/leave',303,{},owner);
  await status(path+'/join',303,{},player);
  await status(path+'/join',409,{},player);
  await status(path+'/join',303,{},mate);
@@ -116,6 +124,10 @@ test('PostgreSQL migration and server routes under the restricted database role'
  const duoPath=duoDraft.headers.get('location').split('?')[0],duoTid=duoPath.split('/').pop();
  assert.equal((await one('SELECT capacity FROM blazezonex.tournaments WHERE id=$1',[duoTid])).capacity,24);
  await status(`${duoPath}/status`,303,{status:'Published'},organizer);
+ await status(`${duoPath}/join`,303,{team_name:'PG Admin Duo',mate_1:'fifth'},owner);await status(`${duoPath}/leave`,303,{},owner);
+ await status(`${duoPath}/join`,303,{team_name:'PG Admin Selected',mate_1:'owner'},player);
+ assert.equal(await scalar('SELECT count(*) FROM blazezonex.registrations WHERE tid=$1 AND uid=$2',[duoTid,await uid('owner')]),1);
+ await status(`${duoPath}/leave`,303,{},player);
  await status(`${duoPath}/join`,303,{team_name:'PG Venom',mate_1:'mate'},player);
  await status(`${duoPath}/join`,303,{team_name:'PG Storm',mate_1:'fourth'},p3);
  await db.query('UPDATE blazezonex.tournaments SET starts=$2,deadline=$3 WHERE id=$1',[duoTid,Date.now()-600000,Date.now()-660000]);
@@ -137,12 +149,31 @@ test('PostgreSQL migration and server routes under the restricted database role'
  assert.equal(await scalar('SELECT count(*) FROM blazezonex.results WHERE mid=$1',[duoMid]),0);
  assert.equal(await scalar('SELECT count(*) FROM blazezonex.match_rooms WHERE mid=$1',[duoMid]),0);
 
+ // Open-for-random Squad entry uses the same admin player capability under bzx_app.
+ const randomDraft=await status('/tournaments',303,{...base,title:'PG Random Squad',mode:'Squad',entry_type:'random'},organizer),randomPath=randomDraft.headers.get('location').split('?')[0],randomTid=randomPath.split('/').pop();
+ await status(`${randomPath}/status`,303,{status:'Published'},organizer);
+ await status(`${randomPath}/join`,303,{},owner);
+ assert.equal(await scalar('SELECT count(*) FROM blazezonex.team_members WHERE tid=$1 AND uid=$2',[randomTid,await uid('owner')]),1);
+ await status(`${randomPath}/leave`,303,{},owner);
+ await status(`${randomPath}/status`,303,{status:'Cancelled',reason:'PG admin random check complete'},organizer);
+ await status(`${randomPath}/delete`,303,{confirm:'yes'},organizer);
+
  // Existing Postgres community & one-owned-squad behavior must not regress.
  await status('/players/player',200);
  await status('/community',303,{body:'Hello arena'},player);
+ await status('/lft',303,{ff_uid:'9988776655',game_role:'IGL'},owner);
+ assert.match(await html('/squads?role=IGL'),/href="\/players\/owner"/);
+ const adminPlayerSearch=JSON.parse(await(await status('/api/search?q=owner&type=players',200)).text());assert.ok(adminPlayerSearch.groups.players.some(x=>x.url==='/players/owner'));
+ assert.match(await html('/rankings?p1=owner&p2=player'),/comparison-board/);
+ assert.match(await html('/admin',owner),/SquadLink &amp; recruitment/);
  const squadForm={name:'PG Squad',description:'Postgres roster',language:'English',mode:'Squad',capacity:4,looking_for:'Support',play_time:'Fri · 21:00 IST'};
  const created=await status('/squads',303,squadForm,player);
- const squadPath=created.headers.get('location').split('?')[0];
+ const squadPath=created.headers.get('location').split('?')[0],squadSid=squadPath.split('/').pop();
+ await status(`${squadPath}/invite`,303,{player:await uid('owner')},player);
+ assert.match(await html(squadPath,owner),/Accept invitation/);await status(`${squadPath}/accept`,303,{},owner);
+ assert.equal((await one('SELECT status FROM blazezonex.members WHERE sid=$1 AND uid=$2',[squadSid,await uid('owner')])).status,'member');
+ assert.doesNotMatch(await html('/squads?role=IGL'),/href="\/players\/owner"/);
+ await status(`${squadPath}/leave`,303,{},owner);assert.match(await html('/squads?role=IGL'),/href="\/players\/owner"/);
  assert.match(await html('/squads?role=Support&recruiting=1'),/PG Squad/);assert.doesNotMatch(await html('/squads?role=IGL'),/PG Squad/);
  await status('/squads',409,{...squadForm,name:'Second PG Squad'},player);
  const listing=await html('/squads',player);
@@ -154,4 +185,8 @@ test('PostgreSQL migration and server routes under the restricted database role'
  await status(squadPath,404);
  assert.match(await html('/squads',player),/action="\/squads"/);
  await status('/squads',303,{...squadForm,name:'Replacement PG Squad'},player);
+ const ownerSquad=await status('/squads',303,{...squadForm,name:'Owner PG Squad',looking_for:'IGL'},owner),ownerSquadPath=ownerSquad.headers.get('location').split('?')[0];
+ assert.match(await html('/squads?role=IGL&recruiting=1'),/Owner PG Squad/);
+ await status(`${ownerSquadPath}/delete`,303,{confirm:'yes'},owner);await status(ownerSquadPath,404);
+ await status('/lft',303,{off:'1'},owner);
 });

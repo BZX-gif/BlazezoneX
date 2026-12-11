@@ -18,6 +18,7 @@ Deploying code that queries new columns or tables requires the matching migratio
    - `results.position DROP NOT NULL` so per-player elimination rows in team modes store `position = NULL` (official team finish lives once in `team_results`; Postgres `UNIQUE(mid, position)` permits multiple `NULL`s).
 5. `202612110002_performance_indexes.sql` — 7 additive hot-path indexes.
 6. `202612110003_competitor_toolkit.sql` — `saved_tournaments` (user × event, FK/indexes/RLS/`bzx_app` grant) and optional `squads.looking_for` / `squads.play_time` recruitment filters. Existing tournaments and squads are untouched.
+7. `202612110004_admin_superset.sql` — recreates only the partial `users_free_agents` index with `role IN ('player','admin')` so player-capable platform admins use the same covering recruitment lookup. No table, grant, policy or user-data change; old player-only queries remain compatible with the wider predicate.
 
 On the connected project (`nugouqwioymytxfkqquk`), all six stages are **already applied** through the Supabase migration API under these recorded versions — do not rerun them:
 
@@ -30,11 +31,11 @@ On the connected project (`nugouqwioymytxfkqquk`), all six stages are **already 
 | `202612110002_performance_indexes.sql` | `20261211134934` | `blazezonex_performance_indexes` |
 | `202612110003_competitor_toolkit.sql` | `20261211160710` | `blazezonex_competitor_toolkit` |
 
-Stage-5 (`performance_indexes`) verification on `2026-12-11`: all 7 indexes (`sessions_expiry`, `members_user_status`, `results_user`, `reports_open`, `audit_recent`, `users_free_agents`, `users_approved_orgs`) confirmed present in schema `blazezonex` via `pg_indexes`; additive `CREATE INDEX IF NOT EXISTS` only.
+Stage-5 (`performance_indexes`) verification on `2026-12-11`: the hot-path indexes (`sessions_expiry`, `members_user_status`, `results_user`, `reports_open`, `audit_recent`, `users_free_agents`, `users_approved_orgs`) confirmed present in schema `blazezonex` via `pg_indexes`; additive `CREATE INDEX IF NOT EXISTS` only.
 
 Post-apply verification on `2026-12-11`: 16 tables, RLS enabled on all 16, 5 new `app_access` policies and 20 `bzx_app` table privileges on the new tables, all 3 new columns present, `results.position` nullable (`YES`), existing user/tournament counts unchanged. On any **other** project, apply pending files once in order (the base file's `CREATE POLICY` statements are run-once) before deploying.
 
-Stage-6 live verification on `2026-12-11`: 17 tables with RLS enabled on all 17, one `saved_tournaments` `app_access` policy, `SELECT,INSERT,UPDATE,DELETE` grants to `bzx_app`, 2 foreign keys + 2 saved-event indexes, both SquadLink columns present (`NOT NULL`), `anon`/`authenticated` SELECT denied, and existing user/tournament/squad counts unchanged. On another project, confirm the same invariants. `tests/postgres.test.mjs` executes all six files under `bzx_app` and checks anonymous/authenticated denial, Solo sheet imports, saved-event deletion cleanup and calendar secrecy.
+Stage-6 live verification on `2026-12-11`: 17 tables with RLS enabled on all 17, one `saved_tournaments` `app_access` policy, `SELECT,INSERT,UPDATE,DELETE` grants to `bzx_app`, 2 foreign keys + 2 saved-event indexes, both SquadLink columns present (`NOT NULL`), `anon`/`authenticated` SELECT denied, and existing user/tournament/squad counts unchanged. On another project, confirm the same invariants. `tests/postgres.test.mjs` executes all seven files under `bzx_app` and checks anonymous/authenticated denial, Solo sheet imports, saved-event deletion cleanup and calendar secrecy.
 
 The migration is additive and safe to run before the old build stops serving traffic: old columns keep their types and defaults, and dropping `NOT NULL` only relaxes `results.position`. `npm test` executes the entire chain from scratch against PGlite and exercises organizer approval, Solo and Duo scoring, joined-only credentials and hard deletes under `SET ROLE bzx_app`.
 
