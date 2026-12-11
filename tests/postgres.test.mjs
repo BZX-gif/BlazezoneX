@@ -38,6 +38,9 @@ test('PostgreSQL migration and server routes under the restricted database role'
  const one=async(sql,params=[])=>(await db.query(sql,params)).rows[0];
 
  for(const path of ['/','/squads?q=fire','/tournaments?organizer=test','/rankings','/community'])await status(path,200);
+ for(const [path,header] of [['/rankings.csv?type=players&mode=Solo','rank,player,handle,matches,eliminations,circuit_points'],['/rankings.csv?type=organizers&mode=Solo','rank,organizer,handle,completed_tournaments']]){
+  const response=await status(path,200);assert.match(response.headers.get('content-type'),/^text\/csv/);assert.equal(await response.text(),header+'\r\n','empty PG circuit still exports a valid header-only CSV');
+ }
  async function signup(handle,role,extra={}){
   const response=await status('/signup',303,{email:handle+'@example.org',name:handle,handle,role,password:'a proper test password',...(role==='organizer'?{org_name:`${handle} Official`}:{}),...extra});
   return response.headers.get('set-cookie').split(';')[0];
