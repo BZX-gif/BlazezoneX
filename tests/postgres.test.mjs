@@ -173,7 +173,11 @@ test('PostgreSQL migration and server routes under the restricted database role'
  assert.match(await html(squadPath,owner),/Accept invitation/);await status(`${squadPath}/accept`,303,{},owner);
  assert.equal((await one('SELECT status FROM blazezonex.members WHERE sid=$1 AND uid=$2',[squadSid,await uid('owner')])).status,'member');
  assert.doesNotMatch(await html('/squads?role=IGL'),/href="\/players\/owner"/);
- await status(`${squadPath}/leave`,303,{},owner);assert.match(await html('/squads?role=IGL'),/href="\/players\/owner"/);
+ await status(`${squadPath}/leave`,303,{},owner);
+ // Joining closed the free-agent listing for good; players re-list explicitly to appear again.
+ assert.doesNotMatch(await html('/squads?role=IGL'),/href="\/players\/owner"/);
+ await status('/lft',303,{ff_uid:'9988776655',game_role:'IGL'},owner);
+ assert.match(await html('/squads?role=IGL'),/href="\/players\/owner"/);
  assert.match(await html('/squads?role=Support&recruiting=1'),/PG Squad/);assert.doesNotMatch(await html('/squads?role=IGL'),/PG Squad/);
  await status('/squads',409,{...squadForm,name:'Second PG Squad'},player);
  const listing=await html('/squads',player);
