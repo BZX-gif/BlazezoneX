@@ -59,6 +59,10 @@ Current LCP weights:
 
 Phone layouts art-direct the same image rather than shrinking desktop: the full four-athlete lineup is shown above the home message, interior banners become stacked editorial headers, and the trophy finale uses a dedicated focal point.
 
+### Link previews
+
+The server renders Open Graph and large-image X cards from `APP_ORIGIN` (default `https://blazezonex.vercel.app`). `art/share-source.png` is the 1800 × 945 master; `public/blazezonex-share.jpg` is the 1200 × 630 JPEG served to crawlers. Keep the oversized B, Z (Zone) and X of the wordmark and the “Feel the fire. Own the zone.” tagline inside the central 630 × 630 area for square chat thumbnails. Replacing the JPEG automatically changes the versioned image URL; social apps can still cache a page’s previous preview.
+
 ## Accessibility and resilience
 
 - Semantic SSR landmarks, one page `h1`, labelled form controls, scoped table headers, skip link, visible `:focus-visible` treatment, and `aria-current` navigation.

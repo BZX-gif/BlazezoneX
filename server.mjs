@@ -105,7 +105,7 @@ const encodeHtml=async(req,body)=>{
 const pageMeta=path=>{
  const seg=path.split('/').filter(Boolean)[0]||'home';
  const map={
-  home:['BlazeZoneX · Free Fire Tournaments, Squads & Rankings','The independent competitive Free Fire arena. Free tournaments with open registration, honest standings, audited results and squad recruitment.'],
+  home:['BlazeZoneX · Free Fire Tournaments, Squads & Rankings','Find teammates, enter Solo, Duo or Squad tournaments and climb the rankings in India’s independent Free Fire circuit.'],
   tournaments:['Tournaments · BlazeZoneX','Browse Free Fire tournaments with open registration, live standings and audited results.'],
   squads:['Squads · BlazeZoneX','Find Free Fire teammates who play the way you do. Squad recruitment on BlazeZoneX.'],
   intelligence:['Player Intelligence · BlazeZoneX','Search Indian-server Free Fire player profiles by UID.'],
@@ -135,7 +135,9 @@ const featureVisual=kind=>{
  };
  return `<svg class="feature-visual" viewBox="0 0 160 120" fill="none" aria-hidden="true"><g stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${shapes[kind]||shapes.tournaments}</g></svg>`;
 };
-function layout(path,u,body,{examples=true}={}){
+function layout(path,u,body,{examples,baseUrl}){
+ const shareImage=esc(`${baseUrl}/blazezonex-share.jpg?v=${version('blazezonex-share.jpg')}`);
+ const shareAlt='BlazeZoneX — Feel the fire. Own the zone. Three esports players stand in front of a glowing violet and cyan X.';
  const current=href=>path===href||(href!=='/'&&path.startsWith(href+'/'));
  const showExample=examples&&path!=='/intelligence';
  const [title,desc]=pageMeta(path),rawTheme=path.split('/').filter(Boolean)[0]||'home';
@@ -152,7 +154,18 @@ function layout(path,u,body,{examples=true}={}){
 <meta property="og:site_name" content="BlazeZoneX">
 <meta property="og:title" content="${esc(title)}">
 <meta property="og:description" content="${esc(desc)}">
-<meta name="twitter:card" content="summary">
+<meta property="og:url" content="${esc(baseUrl+path)}">
+<meta property="og:image" content="${shareImage}">${baseUrl.startsWith('https:')?`
+<meta property="og:image:secure_url" content="${shareImage}">`:''}
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="${esc(shareAlt)}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="${esc(title)}">
+<meta name="twitter:description" content="${esc(desc)}">
+<meta name="twitter:image" content="${shareImage}">
+<meta name="twitter:image:alt" content="${esc(shareAlt)}">
 <title>${esc(title)}</title>
 <link rel="icon" href="/favicon.svg?v=${version('favicon.svg')}" type="image/svg+xml">
 <link rel="preload" href="/fonts/space-grotesk-var.woff2?v=${version('fonts/space-grotesk-var.woff2')}" as="font" type="font/woff2" crossorigin>
@@ -189,6 +202,8 @@ function layout(path,u,body,{examples=true}={}){
 </html>`;
 }
 export function createApp(file=':memory:', origin='', {readOnly=false,pool,adminEmail=process.env.ADMIN_EMAIL||'',anonTtl=5000,showExamples=process.env.SHOW_EXAMPLES!=='0',freeFireFetch=fetch}={}){
+ // Use a trusted public origin for cached share previews and calendar links, never the request Host.
+ const baseUrl=origin?new URL(origin).origin:'https://blazezonex.vercel.app';
  const adminEmails=new Set(String(adminEmail).split(',').map(e=>e.trim().toLowerCase()).filter(Boolean));
  const db=pool?null:new DatabaseSync(file);if(db)migrateSqlite(db,SCHEMA,genCode);
  const {get,all,run,atomic}=makeDatabase(db,pool);
@@ -222,7 +237,7 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
   const started=performance.now();
   let u,path='/',anonKey='';
   const html=async(s,status=200)=>{
-   const doc=layout(path,u,(readOnly?`<p class="notice">${ic('alert')}<span>Read-only preview: accounts and registrations are unavailable on this deployment.</span></p>`:'')+s,{examples:showExamples});
+   const doc=layout(path,u,(readOnly?`<p class="notice">${ic('alert')}<span>Read-only preview: accounts and registrations are unavailable on this deployment.</span></p>`:'')+s,{examples:showExamples,baseUrl});
    if(anonKey&&status===200&&!u){
     if(anonPages.size>=ANON_MAX)anonPages.delete(anonPages.keys().next().value);
     anonPages.set(anonKey,{epoch:contentEpoch,at:now(),doc});
@@ -242,7 +257,7 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
     const cache=versioned?'public, max-age=31536000, immutable':'public, max-age=3600';
     if(req.headers['if-none-match']===a.etag){res.writeHead(304,{'ETag':a.etag,'Cache-Control':cache,'Vary':'Accept-Encoding'});return res.end();}
     const [enc,blob]=pickEncoding(req,a);
-    res.writeHead(200,{'Content-Type':a.mime,'Cache-Control':cache,'ETag':a.etag,'Vary':'Accept-Encoding',...(enc?{'Content-Encoding':enc}:{})});
+    res.writeHead(200,{'Content-Type':a.mime,'Content-Length':blob.length,'Cache-Control':cache,'ETag':a.etag,'Vary':'Accept-Encoding',...(enc?{'Content-Encoding':enc}:{})});
     return res.end(req.method==='HEAD'?undefined:blob);
    }
    if(path==='/api/player-intelligence'||path==='/api/player-intelligence-image'){
@@ -553,7 +568,7 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
    return {stats,recent};
   }
   const calendarEntries=(t,matches=[])=>{
-   const baseUrl=origin||'https://blazezonex.vercel.app',url=`${baseUrl}/tournaments/${encodeURIComponent(t.id)}`,host=orgDisplay(t);
+   const url=`${baseUrl}/tournaments/${encodeURIComponent(t.id)}`,host=orgDisplay(t);
    const description=`${t.mode} · Hosted by ${host}. Free entry. Room ID and password stay inside BlazeZoneX and appear only to joined players after host delivery.`;
    if(!matches.length)return [{uid:`${t.id}@blazezonex`,title:`${t.title} · Free Fire ${t.mode}`,start:t.starts,end:t.starts+7200000,description,url,status:t.status==='Cancelled'?'cancelled':'confirmed',reminderMinutes:30}];
    return matches.map(m=>({uid:`${m.id}@blazezonex`,title:`${t.title} — ${m.title}`,start:m.starts,end:m.starts+5400000,description:`${description} Match: ${m.title}.`,url:`${url}#schedule`,status:t.status==='Cancelled'?'cancelled':'confirmed',reminderMinutes:20}));
