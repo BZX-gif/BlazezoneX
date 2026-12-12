@@ -140,6 +140,9 @@ button:disabled{opacity:.58;cursor:wait;transform:none!important}
 .badge.complete{color:var(--cyan);background:rgba(53,215,255,.075);border-color:rgba(53,215,255,.22)}
 .badge.danger{color:#ff969d;background:rgba(255,104,112,.09);border-color:rgba(255,104,112,.26)}
 .uid-chip{padding:6px 10px;color:var(--cyan);background:rgba(53,215,255,.065);border:1px solid rgba(53,215,255,.18);font-family:var(--font-display)}
+.uid-link{text-decoration:underline;text-decoration-color:rgba(53,215,255,.45);text-underline-offset:3px}
+.uid-link:hover{color:#fff;text-decoration-color:currentColor}
+.uid-link:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
 .season-chip{padding:8px 12px;color:var(--gold);background:rgba(255,201,104,.06);border:1px solid rgba(255,201,104,.18)}
 .dot{color:var(--dim)}
 
