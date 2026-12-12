@@ -201,7 +201,8 @@ function layout(path,u,body,{examples,baseUrl}){
 </body>
 </html>`;
 }
-export function createApp(file=':memory:', origin='', {readOnly=false,pool,adminEmail=process.env.ADMIN_EMAIL||'',anonTtl=5000,showExamples=process.env.SHOW_EXAMPLES!=='0',freeFireFetch=fetch}={}){
+export function createApp(file=':memory:', origin='', {readOnly=false,pool,adminEmail=process.env.ADMIN_EMAIL||'',anonTtl=5000,showExamples=process.env.SHOW_EXAMPLES!=='0',freeFireFetch=fetch,requestTimeoutMs=Number(process.env.REQUEST_TIMEOUT_MS)||15000}={}){
+ const requestTimeout=Number.isFinite(Number(requestTimeoutMs))&&Number(requestTimeoutMs)>0?Number(requestTimeoutMs):15000;
  // Use a trusted public origin for cached share previews and calendar links, never the request Host.
  const baseUrl=origin?new URL(origin).origin:'https://blazezonex.vercel.app';
  const adminEmails=new Set(String(adminEmail).split(',').map(e=>e.trim().toLowerCase()).filter(Boolean));
@@ -235,6 +236,22 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
  const ANON_TTL=anonTtl,ANON_MAX=64;
  const server=createServer(async(req,res)=>{
   const started=performance.now();
+  // A stalled database connection, request body or upstream call must never
+  // leave a browser spinner running until the platform's 300s function limit.
+  // The guard sends one bounded 504 and makes all late response writes no-ops.
+  let timedOut=false;
+  const writeHead=res.writeHead.bind(res),endResponse=res.end.bind(res);
+  const timeoutBody=Buffer.from('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Taking too long · BlazeZoneX</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#070914;color:#f6f8ff;font:16px/1.6 system-ui,sans-serif}main{max-width:34rem;padding:2rem;border:1px solid #343b61;border-radius:1rem;background:#11162c}h1{margin:0 0 .5rem;font-size:1.5rem}a{color:#8ff3ff}</style></head><body><main><h1>This request is taking too long.</h1><p>The page did not finish loading. Check your connection and try again.</p><a href="/">Return to the arena</a></main></body></html>');
+  const guard=setTimeout(()=>{
+   if(timedOut||res.headersSent||res.writableEnded)return;
+   timedOut=true;
+   writeHead(504,{'Content-Type':'text/html; charset=utf-8','Content-Length':timeoutBody.length,'Cache-Control':'private, no-store','Retry-After':'1','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});
+   endResponse(req.method==='HEAD'?undefined:timeoutBody);
+  },requestTimeout);
+  const clearGuard=()=>clearTimeout(guard);
+  res.once('finish',clearGuard);res.once('close',clearGuard);
+  res.writeHead=function(...args){return timedOut||res.headersSent||res.writableEnded?res:writeHead(...args);};
+  res.end=function(...args){return timedOut||res.writableEnded?res:endResponse(...args);};
   let u,path='/',anonKey='';
   const html=async(s,status=200)=>{
    const doc=layout(path,u,(readOnly?`<p class="notice">${ic('alert')}<span>Read-only preview: accounts and registrations are unavailable on this deployment.</span></p>`:'')+s,{examples:showExamples,baseUrl});
