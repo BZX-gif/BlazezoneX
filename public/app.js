@@ -515,22 +515,34 @@
   function intelLabel(key) {
     return String(key).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); });
   }
-  function intelEntries(value, prefix, depth) {
+  // The provider's observed account timestamps are Unix seconds. Keep unknown
+  // formats and zero placeholders as returned rather than guessing a date.
+  function intelAccountDate(value) {
+    if (typeof value !== 'string' && typeof value !== 'number') return value;
+    var raw = String(value);
+    if (!/^[0-9]{1,10}$/.test(raw) || Number(raw) === 0) return value;
+    var date = new Date(Number(raw) * 1000);
+    if (isNaN(date.getTime())) return value;
+    return date.toLocaleString(undefined, {year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short'});
+  }
+  function intelEntries(value, prefix, depth, accountDates) {
     if (depth > 5 || value === null || value === undefined) return [];
     if (Array.isArray(value)) {
       if (!value.length) return [];
-      return value.reduce(function (out, v, i) { return out.concat(intelEntries(v, prefix + ' / ' + (i + 1), depth + 1)); }, []);
+      return value.reduce(function (out, v, i) { return out.concat(intelEntries(v, prefix + ' / ' + (i + 1), depth + 1, accountDates)); }, []);
     }
     if (typeof value === 'object') {
       return Object.keys(value).reduce(function (out, key) {
-        return out.concat(intelEntries(value[key], prefix ? prefix + ' / ' + intelLabel(key) : intelLabel(key), depth + 1));
+        var item = accountDates && depth === 0 && (key === 'createAt' || key === 'lastLoginAt') ? intelAccountDate(value[key]) : value[key];
+        var label = accountDates && depth === 0 && key === 'createAt' ? 'Account created' : accountDates && depth === 0 && key === 'lastLoginAt' ? 'Last login' : intelLabel(key);
+        return out.concat(intelEntries(item, prefix ? prefix + ' / ' + label : label, depth + 1, accountDates));
       }, []);
     }
     if (value === '') return [];
     return [[prefix, typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value)]];
   }
-  function intelSection(parent, index, title, subtitle, data, uidLabel) {
-    var entries = intelEntries(data, '', 0);
+  function intelSection(parent, index, title, subtitle, data, uidLabel, accountDates) {
+    var entries = intelEntries(data, '', 0, accountDates);
     if (!entries.length) return;
     var section = intelNode('section', 'intel-section');
     var head = intelNode('div', 'intel-section-head');
@@ -632,9 +644,9 @@
     var account = {};
     var featured = ['nickname','accountId','region','level','liked','exp','seasonId','rank','maxRank','rankingPoints','csRank','csMaxRank','csRankingPoints'];
     Object.keys(basic).forEach(function (key) { if (featured.indexOf(key) < 0) account[key] = basic[key]; });
-    intelSection(parent, '04 / ACCOUNT', 'Account information', 'Additional source fields', account);
+    intelSection(parent, '04 / ACCOUNT', 'Account information', 'Additional source fields · dates in your local time', account, null, true);
     intelSection(parent, '05 / GUILD', 'Guild intelligence', 'Guild information returned by the source', data.clanBasicInfo, 'Captain Id');
-    intelSection(parent, '06 / GUILD CAPTAIN', 'Guild captain', 'This is the guild captain, not necessarily the searched player', data.captainBasicInfo, 'Account Id');
+    intelSection(parent, '06 / GUILD CAPTAIN', 'Guild captain', 'This is the guild captain, not necessarily the searched player · dates in your local time', data.captainBasicInfo, 'Account Id', true);
     intelSection(parent, '07 / PET', 'Pet details', 'Values returned by the source', data.petInfo);
     var extraProfile = {};
     Object.keys(data.profileInfo || {}).forEach(function (key) { if (key !== 'clothes' && key !== 'equipedSkills') extraProfile[key] = data.profileInfo[key]; });
