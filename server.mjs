@@ -1,4 +1,5 @@
 import {deploymentPool,makeDatabase} from './database.mjs';
+import {createFreeFireService,createFreeFireImageService,FreeFireApiError} from './lib/freefire-api.mjs';
 import {createServer} from 'node:http';
 import {DatabaseSync} from 'node:sqlite';
 import {randomUUID,randomBytes,scrypt,timingSafeEqual,createHash} from 'node:crypto';
@@ -78,7 +79,7 @@ const heading=(tag,title,desc,img)=>{
  const base=String(img).replace(/\.jpg$/,''),index=JUMBO_INDEX[base]||'01';
  return `<div class="page-jumbo jumbo-${esc(base)}" data-theme="${esc(base)}">${picture(base,{className:'jumbo-media',priority:true,position:'center'})}<div class="jumbo-grid" aria-hidden="true"></div><div class="page-jumbo-inner"><div class="jumbo-kicker"><p class="eyebrow">${tag}</p><span class="jumbo-index">${index} / BLAZEZONEX</span></div><h1>${title}</h1>${desc?`<p class="lede">${desc}</p>`:''}<div class="jumbo-meta"><span><i></i>Official circuit</span><span>Free Fire</span><span>India · IST</span></div></div></div>`;
 };
-const nav=[['/','Home','home'],['/tournaments','Tournaments','trophy'],['/squads','Squads','users'],['/rankings','Rankings','chart'],['/community','Community','message']];
+const nav=[['/','Home','home'],['/tournaments','Tournaments','trophy'],['/squads','Squads','users'],['/rankings','Rankings','chart'],['/intelligence','Intelligence','search'],['/community','Community','message']];
 const {assets:assetBodies,version,picture,decorative}=loadAssets();
 const SCHEMA=readFileSync(new URL('./schema.sql',import.meta.url),'utf8');
 const pickEncoding=(req,payload)=>{
@@ -102,6 +103,7 @@ const pageMeta=path=>{
   home:['BlazeZoneX · Free Fire Tournaments, Squads & Rankings','The independent competitive Free Fire arena. Free tournaments with open registration, honest standings, audited results and squad recruitment.'],
   tournaments:['Tournaments · BlazeZoneX','Browse Free Fire tournaments with open registration, live standings and audited results.'],
   squads:['Squads · BlazeZoneX','Find Free Fire teammates who play the way you do. Squad recruitment on BlazeZoneX.'],
+  intelligence:['Player Intelligence · BlazeZoneX','Search Indian-server Free Fire player profiles by UID.'],
   rankings:['Rankings · BlazeZoneX','Competitive Free Fire standings: top players and organizers, calculated from completed tournaments.'],
   community:['Community · BlazeZoneX','Tournament highlights, squad talk and the Free Fire community beyond the match.'],
   dashboard:['Dashboard · BlazeZoneX','Your personal workspace on BlazeZoneX.'],
@@ -130,8 +132,9 @@ const featureVisual=kind=>{
 };
 function layout(path,u,body,{examples=true}={}){
  const current=href=>path===href||(href!=='/'&&path.startsWith(href+'/'));
+ const showExample=examples&&path!=='/intelligence';
  const [title,desc]=pageMeta(path),rawTheme=path.split('/').filter(Boolean)[0]||'home';
- const theme=['home','tournaments','squads','rankings','community','dashboard','organizer','admin','login','signup','players','info','search'].includes(rawTheme)?rawTheme:'home';
+ const theme=['home','tournaments','squads','rankings','community','dashboard','organizer','admin','login','signup','players','info','search','intelligence'].includes(rawTheme)?rawTheme:'home';
  return `<!doctype html>
 <html lang="en">
 <head>
@@ -160,17 +163,17 @@ function layout(path,u,body,{examples=true}={}){
  <div class="header-inner">
   ${logo('nav')}
   <nav class="site-nav" id="site-nav" aria-label="Main navigation">${nav.map(([href,label,icon])=>`<a href="${href}"${current(href)?' class="current" aria-current="page"':''}>${ic(icon)}<span>${label}</span></a>`).join('')}</nav>
-  <div class="header-tools"><a class="header-tool search-trigger${path==='/search'?' current':''}" href="/search" data-search-open>${ic('search')}<span>Search</span><kbd aria-hidden="true">⌘K</kbd></a>${examples?`<a class="header-tool example-trigger" href="#example-lab" aria-label="View examples for this page">${ic('sparkles')}<span>Examples</span></a>`:''}</div>
+  <div class="header-tools"><a class="header-tool search-trigger${path==='/search'?' current':''}" href="/search" data-search-open>${ic('search')}<span>Search</span><kbd aria-hidden="true">⌘K</kbd></a>${showExample?`<a class="header-tool example-trigger" href="#example-lab" aria-label="View examples for this page">${ic('sparkles')}<span>Examples</span></a>`:''}</div>
   <div class="account">${u?`<a class="account-link" href="/dashboard"><span class="account-avatar" style="--avatar-hue:${hueFor(u.handle)}">${esc(initials(u.name).slice(0,1))}</span><span>Dashboard</span></a>${form('/logout','','Sign out','inline')}`:`<a class="account-link" href="/login">Sign in</a><a class="button nav-join" href="/signup"><span class="nav-join-full">Join the arena</span><span class="nav-join-short">Join</span>${ic('arrow')}</a>`}</div>
   <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Toggle navigation menu"><span></span><span></span><span></span></button>
  </div>
 </header>
 <dialog class="search-dialog" id="search-dialog" aria-labelledby="search-dialog-title"><div class="search-dialog-head"><div><p class="eyebrow">Network command</p><h2 id="search-dialog-title">Search BlazeZoneX</h2></div><button type="button" class="icon-button" data-search-close aria-label="Close search">${ic('close')}</button></div><form action="/search" method="get" role="search" data-dialog-search><span>${ic('search')}</span><label class="sr-only" for="command-q">Search tournaments, squads, players and guides</label><input id="command-q" name="q" type="search" minlength="2" maxlength="60" required placeholder="Tournament, squad, @handle or guide…" autocomplete="off"><button class="btn">Go</button></form><div class="instant-results" data-search-results aria-live="polite"><p class="search-hint">Type at least two characters for instant results, or jump to a tool:</p><div class="command-shortcuts"><a href="/tournaments?state=Registration+open&amp;slots=1">${ic('trophy')}Open lobbies</a><a href="/squads?recruiting=1">${ic('users')}Recruiting squads</a><a href="/rankings">${ic('chart')}Compare rankings</a><a href="/info/contact">${ic('flag')}Report an issue</a></div></div><p class="search-dialog-foot"><kbd>Esc</kbd> close <span>·</span> <kbd>Enter</kbd> full search <span>·</span> Private events stay private</p></dialog>
-<main id="content" tabindex="-1">${body}${renderExampleLab(path,u,{esc,ic,enabled:examples})}</main>
+<main id="content" tabindex="-1">${body}${renderExampleLab(path,u,{esc,ic,enabled:showExample})}</main>
 <footer class="site-footer">
  <div class="footer-inner">
   <div class="footer-col footer-brand">${logo('footer')}<p>India’s independent competitive gaming network. Built for fearless players, verified organizers and the squads behind every Booyah.</p><span class="network-status"><i></i>Circuit online · Season 01</span></div>
-  <nav class="footer-col" aria-label="Explore"><h2>Explore</h2>${[['/search','Network search'],['/tournaments','Tournament arena'],['/squads','SquadLink'],['/rankings','Hall of fame'],['/community','Community feed']].map(([h,l])=>`<a href="${h}">${l}</a>`).join('')}</nav>
+  <nav class="footer-col" aria-label="Explore"><h2>Explore</h2>${[['/search','Network search'],['/tournaments','Tournament arena'],['/squads','SquadLink'],['/rankings','Hall of fame'],['/intelligence','Player intelligence'],['/community','Community feed']].map(([h,l])=>`<a href="${h}">${l}</a>`).join('')}</nav>
   <nav class="footer-col" aria-label="Compete"><h2>Compete</h2><a href="/signup">Create free account</a><a href="/organizer">Host a tournament</a><a href="/dashboard">Player dashboard</a><a href="/info/contact">Report an issue</a></nav>
   <nav class="footer-col" aria-label="Company"><h2>Network</h2>${[['about','Our story'],['toolkit','Competitor Toolkit'],['guidelines','Fair play code'],['privacy','Privacy'],['terms','Terms of arena']].map(([p,l])=>`<a href="/info/${p}">${l}</a>`).join('')}</nav>
  </div>
@@ -180,7 +183,7 @@ function layout(path,u,body,{examples=true}={}){
 </body>
 </html>`;
 }
-export function createApp(file=':memory:', origin='', {readOnly=false,pool,adminEmail=process.env.ADMIN_EMAIL||'',anonTtl=5000,showExamples=process.env.SHOW_EXAMPLES!=='0'}={}){
+export function createApp(file=':memory:', origin='', {readOnly=false,pool,adminEmail=process.env.ADMIN_EMAIL||'',anonTtl=5000,showExamples=process.env.SHOW_EXAMPLES!=='0',freeFireFetch=fetch}={}){
  const adminEmails=new Set(String(adminEmail).split(',').map(e=>e.trim().toLowerCase()).filter(Boolean));
  const db=pool?null:new DatabaseSync(file);if(db)migrateSqlite(db,SCHEMA,genCode);
  const {get,all,run,atomic}=makeDatabase(db,pool);
@@ -202,6 +205,9 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
  const tiles=(rows,msg)=>`<h2 class="sr-only">Tournament listings</h2>`+(rows.length?`<div class="grid">${rows.map(card).join('')}</div>`:empty('No tournaments yet',msg,'trophy'));
  const report=target=>`<details class="report"><summary>${ic('flag')}<span>Report an issue</span></summary>${form('/report',`<input type="hidden" name="target" value="${esc(target)}">${area('reason','Reason',500)}`,'Submit report')}</details>`;
  const rates=new Map();
+ const lookupPlayer=createFreeFireService({fetchImpl:freeFireFetch});
+ const lookupPlayerImage=createFreeFireImageService({fetchImpl:freeFireFetch});
+ const intelligenceRates=new Map();
  // Short-lived, per-instance cache for PUBLIC anonymous HTML only. Requests
  // carrying a session cookie always bypass it, so personalized pages and
  // joined-only room credentials can never be served from this cache.
@@ -233,6 +239,35 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
     const [enc,blob]=pickEncoding(req,a);
     res.writeHead(200,{'Content-Type':a.mime,'Cache-Control':cache,'ETag':a.etag,'Vary':'Accept-Encoding',...(enc?{'Content-Encoding':enc}:{})});
     return res.end(req.method==='HEAD'?undefined:blob);
+   }
+   if(path==='/api/player-intelligence'||path==='/api/player-intelligence-image'){
+    const sendJson=(status,body)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(body));};
+    if(req.method!=='GET')return sendJson(405,{error:'Method not allowed.'});
+    // Socket address is deliberately used instead of client-controlled forwarding headers.
+    // On a proxy this may group visitors; it is an instance-local safeguard, not an edge WAF.
+    const address=req.socket.remoteAddress||'unknown', timestamp=now();
+    if(intelligenceRates.size>1000)for(const [ip,entry] of intelligenceRates)if(entry.until<=timestamp)intelligenceRates.delete(ip);
+    let rate=intelligenceRates.get(address);
+    if(!rate||rate.until<=timestamp){
+     if(intelligenceRates.size>=5000)return sendJson(429,{error:'Too many requests. Please try again later.'});
+     rate={until:timestamp+60000,count:0};intelligenceRates.set(address,rate);
+    }
+    if(++rate.count>30)return sendJson(429,{error:'Too many requests. Please try again in a minute.'});
+    try{
+     const values=url.searchParams.getAll('uid');
+     if(values.length!==1)return sendJson(400,{error:'Enter one numeric Free Fire UID.'});
+     if(path==='/api/player-intelligence-image'){
+      const kinds=url.searchParams.getAll('kind');
+      if(kinds.length!==1||!['avatar','banner'].includes(kinds[0]))return sendJson(400,{error:'Invalid player image type.'});
+      const result=await lookupPlayer(values[0]);
+      const image=await lookupPlayerImage(result.profile,values[0],kinds[0]);
+      res.writeHead(200,{'Content-Type':'image/webp','Content-Length':image.byteLength,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});return res.end(image);
+     }
+     const result=await lookupPlayer(values[0]);return sendJson(200,result);
+    }catch(e){
+     const status=({INVALID_UID:400,INVALID_MEDIA:404,UPSTREAM_REJECTED:400,RATE_LIMITED:429,TIMEOUT:504,REGION_MISMATCH:422,IDENTITY_MISMATCH:502,MALFORMED_RESPONSE:502,UPSTREAM_UNAVAILABLE:503})[e.code]||503;
+     return sendJson(status,{error:e instanceof FreeFireApiError?e.message:'Player lookup is temporarily unavailable.'});
+    }
    }
    if(req.method==='GET'&&!req.headers.cookie){
     const hit=anonPages.get(req.url);
@@ -561,6 +596,9 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
    <section class="home-section pulse-section"><div class="section-head"><div><p class="eyebrow">06 / The circuit pulse</p><h2>Stories from<br>the <em>drop zone.</em></h2></div><a class="section-link" href="/community">Enter the community${ic('arrow')}</a></div><div class="pulse-layout">${news.length?`<div class="pulse-posts">${news.map(post).join('')}</div>`:empty('The comms are quiet','Start the first conversation in Community.','message')}<aside class="organizer-rail"><p class="eyebrow">Trusted hosts</p><h3>Run by organizers.<br>Built for players.</h3><p>Approved hosts keep every lobby transparent, on time and fair.</p>${organizers.length?`<div class="organizer-stack">${organizers.map(x=>`<a href="/players/${esc(x.handle)}"><span class="avatar" style="--avatar-hue:${hueFor(x.handle)}">${esc(initials(x.name).slice(0,1))}</span><span><b>${esc(x.name)}</b><small>@${esc(x.handle)}</small></span>${ic('shield')}</a>`).join('')}</div>`:'<p class="muted-copy">Approved organizers will appear here.</p>'}<a class="organizer-cta" href="/organizer">Become an organizer${ic('arrow')}</a></aside></div></section>
    <section class="home-section archive-section"><div class="section-head"><div><p class="eyebrow">07 / Receipts, not rumors</p><h2>Recent <em>champions.</em></h2></div><a class="section-link" href="/tournaments?state=Completed">Explore results archive${ic('arrow')}</a></div>${tiles(recent,'Completed events will appear here.')}</section>
    <section class="callout">${picture('tournaments',{className:'callout-media',sizes:'(max-width: 1280px) 100vw, 1240px',position:'center'})}<div class="callout-grid" aria-hidden="true"></div><div class="callout-copy"><p class="eyebrow">The arena is open</p><h2>THE LOBBY IS WAITING.<br><em>MAKE IT YOURS.</em></h2><p>${u?'Your next match is closer than you think. Jump back in and make this game count.':'No entry fee. No gatekeepers. Just you, your squad and a shot at the top.'}</p><div class="actions"><a class="button" href="${u?'/dashboard':'/signup'}">${u?'Open dashboard':'Claim your free account'}${ic('arrow')}</a><a class="button ghost" href="/tournaments">Browse tournaments</a></div></div><span class="callout-stamp" aria-hidden="true">FREE TO PLAY<br>BUILT TO WIN</span></section>`);
+   }
+   if(page==='intelligence'&&!key){
+    return show(`<div class="intel-page"><div class="intel-topline"><span>BZX / PLAYER INTELLIGENCE</span><span>INDIA SERVER · UID LOOKUP</span></div><section class="intel-intro"><p class="intel-kicker">A clearer view of the player</p><h1>Know the<br><em>player.</em></h1><p>Go beyond the name. Explore the available account, competitive and guild details returned for a Free Fire UID.</p></section><section class="intel-search" aria-labelledby="intel-search-heading"><div class="intel-search-heading"><div><span class="intel-index">01 / START HERE</span><h2 id="intel-search-heading">Initialize a scan</h2><p>Enter an Indian-server Free Fire UID to retrieve a profile.</p></div><span class="intel-source">SOURCE / PLAYER-INFO</span></div><form data-intelligence-form action="/intelligence" method="get"><label for="intel-uid">FREE FIRE UID</label><div class="intel-input-row"><input id="intel-uid" name="uid" inputmode="numeric" pattern="[0-9]{1,20}" maxlength="20" required autocomplete="off" placeholder="Enter player UID"><button type="submit">INITIALIZE SCAN <span aria-hidden="true">↗</span></button></div><p class="intel-hint">Numbers only · Indian server · No account required</p></form><p class="intel-status" data-intelligence-status role="status" aria-live="polite"></p><noscript><p class="intel-hint">JavaScript is required to run a player lookup.</p></noscript></section><div data-intelligence-results></div><section class="intel-footnote"><span>ABOUT THIS DATA</span><p>Information comes from an independent, unofficial provider. Only available fields are shown. Match statistics and rank names are not inferred. BlazeZoneX is not affiliated with Garena.</p></section></div>`);
    }
    if(page==='signup'||page==='login'){
     if(u)return go('/dashboard');const signup=page==='signup',nextParam=safeNext(url.searchParams.get('next')),nextHidden=nextParam?`<input type="hidden" name="next" value="${esc(nextParam)}">`:'';const rolePre=signup&&url.searchParams.get('role')==='organizer'?'organizer':'player';
