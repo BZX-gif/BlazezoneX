@@ -4,7 +4,7 @@ An independent Free Fire tournament and community platform with the multi-color 
 
 ## Start locally
 
-Requires Node.js 22.13+ (SQLite support). Run `npm ci`, optionally copy `.env.example` settings into your environment, then `npm start` and open `http://localhost:3000`. A new database is created and upgraded automatically. Dates entered in forms are India Standard Time (IST).
+Requires Node.js 22.x, 22.13 or newer (SQLite support; the major version is pinned for predictable deployments). Run `npm ci`, optionally copy `.env.example` settings into your environment, then `npm start` and open `http://localhost:3000`. A new database is created and upgraded automatically. Dates entered in forms are India Standard Time (IST).
 
 ### Tournament & organizer flow
 
@@ -62,12 +62,13 @@ The rendering path is engineered for low-latency serverless + Postgres:
 - **Co-located compute.** `vercel.json` pins the function region to **`bom1` (Mumbai)** next to Supabase **`ap-south-1`**, eliminating ~180 ms US↔India round trips. Idle pool connections stay warm for 60s with TCP keep-alive instead of re-handshaking every 10s.
 - **Fast LCP media.** Hero and page banners are responsive **AVIF/WebP `<picture>`** elements (`640/1024/1536w`) discovered immediately in HTML with `fetchpriority="high"` — 13–57 KB instead of 149–188 KB CSS-background JPEGs. All assets use content-hashed year-long `immutable` caching; text/SVG use precompressed brotli/gzip, while raw image bytes are served without a false compression header. Local fonts share identical versioned preload/`@font-face` URLs so each downloads once.
 - **Non-blocking server & sane client.** Dynamic HTML compresses asynchronously off the event loop. Anonymous public HTML has a 5-second write-invalidated per-instance burst cache (any cookie bypasses it, so session data and joined-only room credentials are never cached). Hover prefetch is intent-delayed, bounded (12 entries / 20s TTL / 2 in flight), respects Save-Data and never retains failures; mobile taps no longer double-fetch. Countdown timers no longer retrigger their own `MutationObserver`. Same-origin CSP (`connect-src 'self'`) allows bounded prefetch/view transitions, and client swaps synchronize body themes, metadata, account controls and ARIA state.
+- **Bounded waits, no endless spinners.** SPA navigation, instant search and player lookups use abortable client deadlines; failed navigations show a retry state and fall back to a normal page load, stale requests cannot override a newer route, and failed form submissions become retryable again. The server returns a retryable 504 after `REQUEST_TIMEOUT_MS` (15s by default), while Postgres statement, lock and client-query deadlines keep stalled connections out of the warm pool.
 
 Reproduce the numbers with `npm run bench` (400 users, 150 tournaments, ~10.8k results; warm-pool Postgres simulation over PGlite, tunable via `BZX_PG_RTT`). See [delivery notes](docs/DELIVERY.md#performance-investigation-2026-12-11) for the measured before/after tables.
 
 ## Quality & deployment
 
-Run `npm run lint` for syntax checks across the server, `lib/`, client script, seeder and tests, and `npm test` for 63 real HTTP/SQLite/Postgres (PGlite) integration tests across 10 files, including end-to-end admin-superset hosting, tournament, career and SquadLink workflows. The redesign was additionally verified in Chromium across 320–1920px with 99 overflow/accessibility audits, real player/organizer/admin workflows, room-secrecy checks, and zero console errors (details in `docs/DESIGN.md`). For durable Vercel deployment, apply the Postgres migration chain through `202612110004_admin_superset.sql` **before** deploying code; see [Supabase deployment](docs/SUPABASE.md) and [delivery notes](docs/DELIVERY.md).
+Run `npm run lint` for syntax checks across the server, `lib/`, client script, seeder and tests, and `npm test` for 70 checks across 11 files, including HTTP/SQLite/Postgres (PGlite) integration, end-to-end admin-superset hosting, tournament, career and SquadLink workflows, and browser/server loading-deadline regressions. The redesign was additionally verified in Chromium across 320–1920px with 99 overflow/accessibility audits, real player/organizer/admin workflows, room-secrecy checks, and zero console errors (details in `docs/DESIGN.md`). For durable Vercel deployment, apply the Postgres migration chain through `202612110004_admin_superset.sql` **before** deploying code; see [Supabase deployment](docs/SUPABASE.md) and [delivery notes](docs/DELIVERY.md).
 
 ## Player Intelligence
 

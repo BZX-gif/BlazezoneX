@@ -14,17 +14,26 @@ export function databaseTlsOptions(certificate){
 
 // Applied once in the Postgres startup packet (zero extra round trips). Keeping
 // pg_catalog first preserves the hardened search_path for the restricted role.
-const SESSION_OPTIONS='-c search_path=pg_catalog,blazezonex -c statement_timeout=5s -c idle_in_transaction_session_timeout=10s';
+const SESSION_OPTIONS='-c search_path=pg_catalog,blazezonex -c statement_timeout=5s -c lock_timeout=5s -c idle_in_transaction_session_timeout=10s';
+const positive=(value,fallback,minimum=1)=>{const n=Number(value);return Number.isFinite(n)&&n>=minimum?n:fallback;};
+// A pg query timeout leaves an in-flight server response on the socket. Such a
+// connection must never return to the pool; server-side statement cancellation
+// (SQLSTATE 57014), by contrast, leaves the protocol stream synchronized.
+const connectionFailure=error=>Boolean(error?.code&&/^(08|57P01|57P02|57P03)/.test(error.code));
+const unusableConnection=error=>connectionFailure(error)||error?.message==='Query read timeout';
 
 export function deploymentPool(connectionString,certificate,env=process.env){
  const url=new URL(connectionString);
  if([...url.searchParams.keys()].some(k=>/^ssl/i.test(k))) throw new Error('Remove ssl options from DATABASE_URL; TLS is enforced by the app.');
- const max=Math.max(2,Math.min(20,Number(env.PGPOOL_MAX)||8));
+ const max=Math.max(2,Math.min(20,positive(env.PGPOOL_MAX,8)));
  const pool=new pg.Pool({connectionString,ssl:databaseTlsOptions(certificate),max,
-  connectionTimeoutMillis:Number(env.PGPOOL_CONNECT_MS)||5000,
+  connectionTimeoutMillis:positive(env.PGPOOL_CONNECT_MS,5000),
   // Keep connections warm across navigations/invocations instead of paying a
   // cross-region TLS handshake whenever a page is idle for ten seconds.
-  idleTimeoutMillis:Number(env.PGPOOL_IDLE_MS)||60000,
+  idleTimeoutMillis:positive(env.PGPOOL_IDLE_MS,60000),
+  // Defense in depth if a pooler ignores startup-packet statement_timeout.
+  // The unusable client is discarded in makeDatabase below.
+  query_timeout:positive(env.PGQUERY_MS,8000),
   keepAlive:true,keepAliveInitialDelayMillis:30000,
   allowExitOnIdle:true,options:SESSION_OPTIONS,application_name:'blazezonex',
   types:{getTypeParser(oid,format){return oid===20&&format!=='binary'?Number:pg.types.getTypeParser(oid,format);}}});
@@ -35,13 +44,17 @@ export function deploymentPool(connectionString,certificate,env=process.env){
 const SESSION_INIT=Symbol('blazezonex.session');
 async function initSession(pool,client){
  // Pools created by deploymentPool configure this in the startup packet. Custom
- // pools (PGlite tests, proxies) get a one-time session setup instead.
+ // pools (PGlite tests, proxies) must initialize EACH physical client once;
+ // caching the promise on the pool would leave every other connection with the
+ // default search_path and no query deadline.
  if(pool.options?.options?.includes('search_path='))return;
- if(!pool[SESSION_INIT])pool[SESSION_INIT]=(async()=>{
+ if(client[SESSION_INIT])return client[SESSION_INIT];
+ client[SESSION_INIT]=(async()=>{
   await client.query('SET search_path = pg_catalog, blazezonex');
   await client.query("SET statement_timeout = '5s'");
- })().catch(error=>{pool[SESSION_INIT]=null;throw error;});
- await pool[SESSION_INIT];
+  await client.query("SET lock_timeout = '5s'");
+ })().catch(error=>{client[SESSION_INIT]=null;throw error;});
+ return client[SESSION_INIT];
 }
 
 export function makeDatabase(sqlite,pool){
@@ -59,7 +72,7 @@ export function makeDatabase(sqlite,pool){
   const client=await pool.connect();let discard=false;
   try{await initSession(pool,client);return await context.run(client,execute);}
   catch(error){
-   discard=Boolean(error?.code&&/^(08|57P01|57P02|57P03)/.test(error.code));
+   discard=unusableConnection(error);
    throw error;
   }finally{client.release(discard);}
  };
@@ -82,7 +95,9 @@ export function makeDatabase(sqlite,pool){
    await client.query('SELECT pg_advisory_xact_lock(764195,1)');
    const value=await context.run(client,fn);await client.query('COMMIT');return value;
   }catch(error){
-   try{await client.query('ROLLBACK');}catch{discard=true;}
+   discard=unusableConnection(error);
+   // A timed-out or disconnected client cannot safely receive ROLLBACK.
+   if(!discard){try{await client.query('ROLLBACK');}catch{discard=true;}}
    throw error;
   }finally{client.release(discard);}
  };

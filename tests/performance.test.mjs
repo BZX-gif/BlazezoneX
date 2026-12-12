@@ -53,14 +53,50 @@ test('generic pools still receive hardened search_path once, and writes keep ato
  assert.equal(messages.at(-1),'ROLLBACK');
 });
 
+test('generic pools initialize every distinct client and bound lock waits',async()=>{
+ const messages=[];
+ const makeClient=()=>({
+  async query(sql){messages.push(sql);return /^SELECT/i.test(sql)?{rows:[{ok:1}]}:{rows:[]};},
+  release(){}
+ });
+ const clients=[makeClient(),makeClient()];let next=0;
+ const pool={connect:async()=>clients[next++%clients.length]};
+ const db=makeDatabase(null,pool);
+ await db.get('SELECT 1');await db.get('SELECT 2');
+ assert.equal(messages.filter(m=>m.startsWith('SET search_path')).length,2,'each physical client gets its own session settings');
+ assert.equal(messages.filter(m=>m.includes("SET lock_timeout = '5s'")).length,2);
+});
+
+test('client query timeouts discard unusable connections instead of poisoning the pool',async()=>{
+ const states=[];
+ const makeClient=()=>{
+  const state={calls:[],released:undefined};states.push(state);
+  return {
+   async query(sql){state.calls.push(sql);throw new Error('Query read timeout');},
+   release(discard){state.released=discard;}
+  };
+ };
+ const clients=[makeClient(),makeClient()];let next=0;
+ const pool={options:{options:'-c search_path=pg_catalog,blazezonex'},connect:async()=>clients[next++]};
+ const db=makeDatabase(null,pool);
+ await assert.rejects(db.get('SELECT 1'),/Query read timeout/);
+ assert.equal(states[0].released,true);
+ await assert.rejects(db.atomic(async()=>{await db.run('UPDATE users SET lft=1');}),/Query read timeout/);
+ assert.equal(states[1].released,true);
+ assert.ok(!states[1].calls.includes('ROLLBACK'),'a timed-out connection must not receive more queries');
+});
+
 test('deployment pool keeps warm connections, hardened startup search_path and strict TLS',()=>{
  const url='postgres://bzx_app:secret@db.example.com:5432/postgres';
  const pool=deploymentPool(url,undefined,{});
  try{
   assert.equal(pool.options.max,8);
   assert.equal(pool.options.idleTimeoutMillis,60000);
+  assert.equal(pool.options.query_timeout,8000);
   assert.equal(pool.options.keepAlive,true);
   assert.match(pool.options.options,/search_path=pg_catalog,blazezonex/);
+  assert.match(pool.options.options,/statement_timeout=5s/);
+  assert.match(pool.options.options,/lock_timeout=5s/);
   assert.equal(pool.options.ssl.rejectUnauthorized,true);
  }finally{pool.end();}
  assert.throws(()=>deploymentPool(url+'?sslmode=require',undefined,{}),/TLS is enforced/);

@@ -4,6 +4,43 @@
   var root = document.documentElement;
   root.classList.add('js');
   var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var NAV_TIMEOUT = 10000, SEARCH_TIMEOUT = 6000, INTEL_TIMEOUT = 12000;
+  var intelligenceAbort = null, intelligenceSequence = 0;
+
+  /* Every client request gets a deadline and, where supported, an abort signal.
+     A race alone would still leave the socket open; aborting also releases the
+     underlying fetch. External signals (stale searches) are forwarded. */
+  function requestWithDeadline(url, options, timeoutMs, parse) {
+    var source = options || {}, settings = {}, key;
+    for (key in source) if (Object.prototype.hasOwnProperty.call(source, key)) settings[key] = source[key];
+    var controller = window.AbortController ? new window.AbortController() : null;
+    var externalSignal = source.signal, onExternalAbort = null;
+    if (controller) {
+      settings.signal = controller.signal;
+      if (externalSignal) {
+        if (externalSignal.aborted) controller.abort();
+        else if (externalSignal.addEventListener) {
+          onExternalAbort = function () { controller.abort(); };
+          externalSignal.addEventListener('abort', onExternalAbort);
+        }
+      }
+    }
+    var timer = null;
+    var request = Promise.resolve().then(function () { return fetch(url, settings); }).then(parse);
+    var deadline = new Promise(function (resolve, reject) {
+      timer = setTimeout(function () {
+        var error = new Error('Request timed out');
+        error.name = 'TimeoutError';
+        reject(error);
+        if (controller) controller.abort();
+      }, timeoutMs);
+    });
+    var cleanup = function () {
+      clearTimeout(timer);
+      if (externalSignal && onExternalAbort && externalSignal.removeEventListener) externalSignal.removeEventListener('abort', onExternalAbort);
+    };
+    return Promise.race([request, deadline]).then(function (value) { cleanup(); return value; }, function (err) { cleanup(); throw err; });
+  }
 
   /* ----- Route announcer: tells screen readers which page loaded after an SPA swap ----- */
   var routeLive = document.getElementById('route-live');
@@ -72,7 +109,7 @@
 
   function fetchPage(fetchKey) {
     inFlight++;
-    var promise = fetch(fetchKey, { credentials: 'same-origin' }).then(function (res) {
+    var promise = requestWithDeadline(fetchKey, { credentials: 'same-origin' }, NAV_TIMEOUT, function (res) {
       if (!res.ok) throw new Error('http ' + res.status);
       return res.text().then(function (html) {
         return { html: html, redirected: res.redirected, finalUrl: res.url };
@@ -82,7 +119,8 @@
       return page;
     }, function (err) {
       inFlight--;
-      // Never retain rejected promises: a transient failure must not poison the URL.
+      // Never retain rejected promises: a transient failure or deadline must
+      // not poison the URL or permanently consume a prefetch slot.
       var hit = navCache.get(fetchKey);
       if (hit && hit.promise === promise) navCache.delete(fetchKey);
       throw err;
@@ -124,6 +162,10 @@
     if (!fresh) { location.href = url; return; }
     var apply = function () {
       if (token !== navToken) return;
+      // A lookup belongs to the page that started it; never let its result or
+      // spinner survive into a different SPA route.
+      intelligenceSequence++;
+      if (intelligenceAbort) { intelligenceAbort.abort(); intelligenceAbort = null; }
       main.innerHTML = fresh.innerHTML;
       main.removeAttribute('aria-busy');
       document.title = doc.title;
@@ -167,8 +209,26 @@
       main.focus({ preventScroll: true });
       announceRoute(label);
     };
-    if (document.startViewTransition && !reduce) document.startViewTransition(apply);
-    else apply();
+    if (document.startViewTransition && !reduce) {
+      var transition = document.startViewTransition(apply);
+      // Skipped/superseded transitions reject; consume those promises so they
+      // never surface as console errors or interfere with the next navigation.
+      if (transition && transition.finished && transition.finished.catch) transition.finished.catch(function () {});
+      if (transition && transition.updateCallbackDone && transition.updateCallbackDone.catch) transition.updateCallbackDone.catch(function () {});
+    } else apply();
+  }
+
+  function navigationError(key, token) {
+    if (token !== navToken || !main) return;
+    main.removeAttribute('aria-busy');
+    var panel = document.createElement('div');
+    panel.className = 'panel alert-card';
+    var heading = document.createElement('h1'); heading.textContent = 'This page could not be loaded.';
+    var copy = document.createElement('p'); copy.className = 'lede';
+    copy.textContent = 'The request did not finish. Check your connection and try again.';
+    var retry = document.createElement('a'); retry.className = 'button secondary'; retry.href = key; retry.textContent = 'Try again';
+    panel.appendChild(heading); panel.appendChild(copy); panel.appendChild(retry);
+    main.innerHTML = ''; main.appendChild(panel);
   }
 
   function navigate(key, push) {
@@ -184,6 +244,9 @@
       swapPage(page.html, key, token);
     }).catch(function () {
       clearTimeout(wait);
+      // A stale failure must never redirect away from a newer navigation.
+      if (token !== navToken) return;
+      navigationError(key, token);
       location.href = key;
     });
   }
@@ -265,8 +328,10 @@
     var sequence = ++searchSequence;
     searchAbort = window.AbortController ? new AbortController() : null;
     searchResults.innerHTML = '<p class="search-hint">Searching the public network…</p>';
-    fetch('/api/search?q=' + encodeURIComponent(q), { credentials: 'same-origin', signal: searchAbort ? searchAbort.signal : undefined })
-      .then(function (res) { if (!res.ok) throw new Error('search'); return res.json(); })
+    requestWithDeadline('/api/search?q=' + encodeURIComponent(q),
+      { credentials: 'same-origin', signal: searchAbort ? searchAbort.signal : undefined },
+      SEARCH_TIMEOUT,
+      function (res) { if (!res.ok) throw new Error('search'); return res.json(); })
       .then(function (data) { if (sequence === searchSequence && searchInput.value.trim() === data.q) renderInstant(data); })
       .catch(function (err) {
         if (err && err.name === 'AbortError') return;
@@ -674,19 +739,33 @@
     var status = page.querySelector('[data-intelligence-status]'), results = page.querySelector('[data-intelligence-results]');
     var button = form.querySelector('button[type=submit]');
     if (!/^[0-9]{1,20}$/.test(uid)) { status.textContent = 'Enter a numeric UID of at most 20 digits.'; return; }
+    if (intelligenceAbort) intelligenceAbort.abort();
+    var controller = window.AbortController ? new window.AbortController() : null;
+    intelligenceAbort = controller;
+    var sequence = ++intelligenceSequence;
     form.setAttribute('data-busy', ''); button.disabled = true;
     status.className = 'intel-status is-loading'; status.textContent = 'Contacting the player service…';
     results.replaceChildren();
     function friendlyError(message) { var err = new Error(message); err.intelFriendly = true; return err; }
-    fetch('/api/player-intelligence?uid=' + encodeURIComponent(uid), {credentials: 'same-origin', cache: 'no-store'})
-      .then(function (res) { return res.json().catch(function () { return {}; }).then(function (body) { if (!res.ok) throw friendlyError(typeof body.error === 'string' ? body.error : 'Player lookup is unavailable. Please try again.'); return body; }); })
+    function cleanup() {
+      if (sequence === intelligenceSequence && intelligenceAbort === controller) intelligenceAbort = null;
+      form.removeAttribute('data-busy'); button.disabled = false;
+    }
+    requestWithDeadline('/api/player-intelligence?uid=' + encodeURIComponent(uid),
+      { credentials: 'same-origin', cache: 'no-store', signal: controller ? controller.signal : undefined },
+      INTEL_TIMEOUT,
+      function (res) { return res.json().catch(function () { return {}; }).then(function (body) { if (!res.ok) throw friendlyError(typeof body.error === 'string' ? body.error : 'Player lookup is unavailable. Please try again.'); return body; }); })
       .then(function (body) {
-        if (!form.isConnected) return;
+        if (!form.isConnected || sequence !== intelligenceSequence) return;
         if (!body.profile || !body.profile.basicInfo) throw friendlyError('The player service returned an incomplete profile.');
         renderIntelligence(results, body); status.className = 'intel-status'; status.textContent = 'Paper · Profile retrieved from the player service.';
       })
-      .catch(function (err) { if (form.isConnected) { status.className = 'intel-status is-error'; status.textContent = err && err.intelFriendly ? err.message : 'Unable to reach the player service. Please try again.'; } })
-      .finally(function () { form.removeAttribute('data-busy'); button.disabled = false; });
+      .catch(function (err) {
+        if (!form.isConnected || sequence !== intelligenceSequence || (err && err.name === 'AbortError')) return;
+        status.className = 'intel-status is-error';
+        status.textContent = err && err.intelFriendly ? err.message : err && err.name === 'TimeoutError' ? 'The player service took too long. Please try again.' : 'Unable to reach the player service. Please try again.';
+      })
+      .then(cleanup, cleanup);
   });
 
   // Run only after the destination is installed, never when its HTML is prefetched.
@@ -701,6 +780,24 @@
   initializeIntelligence(document);
 
   /* ----- Forms: prevent double submits, show busy state ----- */
+  function releaseBusyForm(form) {
+    // Clear the guard itself: a failed/offline submit used to re-enable the
+    // button while permanently preventing every subsequent submit.
+    form.removeAttribute('data-busy');
+    var btn = form.querySelector('button[data-label]') || form.querySelector('button:not([type=button]):not(.pw-toggle)');
+    if (btn) {
+      btn.disabled = false;
+      if (btn.hasAttribute('data-label')) {
+        btn.textContent = btn.getAttribute('data-label');
+        btn.removeAttribute('data-label');
+      }
+    }
+  }
+  function releaseAllBusyForms() {
+    [].forEach.call(document.querySelectorAll('form[data-busy]'), releaseBusyForm);
+  }
+  window.addEventListener('pagehide', releaseAllBusyForms);
+  window.addEventListener('pageshow', function (event) { if (event.persisted) releaseAllBusyForms(); });
   document.addEventListener('submit', function (e) {
     var form = e.target;
     if (form.matches && form.matches('[data-intelligence-form]')) return;
@@ -711,8 +808,8 @@
       btn.setAttribute('data-label', btn.textContent);
       btn.textContent = btn.getAttribute('data-wait') || 'Working…';
       btn.disabled = true;
-      setTimeout(function () { btn.disabled = false; }, 4000);
     }
+    setTimeout(function () { releaseBusyForm(form); }, 4000);
   });
 
   /* ----- Success notices: subtle auto-dismiss (stays if focused) ----- */
