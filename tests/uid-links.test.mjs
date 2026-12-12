@@ -1,0 +1,116 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import {createHash,randomUUID} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import {JSDOM,VirtualConsole} from 'jsdom';
+import {createApp} from '../server.mjs';
+
+const script=readFileSync(new URL('../public/app.js',import.meta.url),'utf8');
+const fixture=JSON.parse(readFileSync(new URL('./fixtures/freefire-profile.sanitized.json',import.meta.url),'utf8'));
+const password=`${'0'.repeat(32)}:${'0'.repeat(128)}`;
+async function boot(t){
+ const {server,db}=createApp(':memory:','',{showExamples:false});
+ server.listen(0,'127.0.0.1');await once(server,'listening');
+ t.after(()=>{server.close();db.close();});
+ const origin=`http://127.0.0.1:${server.address().port}`;
+ const html=async(path,cookie='')=>{const r=await fetch(origin+path,{headers:{cookie}});assert.equal(r.status,200,path);return r.text();};
+ const user=(handle,role,uid)=>{
+  const id=randomUUID(),token=createHash('sha256').update(handle).digest('hex');
+  db.prepare('INSERT INTO users(id,email,password,name,handle,role,ff_uid,lft,game_role,org_name) VALUES(?,?,?,?,?,?,?,?,?,?)').run(id,handle+'@example.org',password,handle,handle,role,uid,role==='player'?1:0,'IGL',role==='organizer'?'Test Org':'');
+  db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(createHash('sha256').update(token).digest('hex'),id,Date.now()+3600000);
+  return {id,cookie:`bzx=${token}`};
+ };
+ return {db,origin,html,user};
+}
+async function waitFor(fn){
+ const end=Date.now()+3000;
+ while(Date.now()<end){if(fn())return;await new Promise(resolve=>setTimeout(resolve,10));}
+ assert.fail('Timed out waiting for browser state');
+}
+async function browser(t,app,path,opts={}){
+ const calls=[],errors=[],html=await app.html(path);
+ const vc=new VirtualConsole();vc.on('jsdomError',e=>errors.push(e));
+ const dom=new JSDOM(html,{url:app.origin+path,runScripts:'outside-only',pretendToBeVisual:true,virtualConsole:vc});
+ const w=dom.window;w.scrollTo=()=>{};w.matchMedia=()=>({matches:false,addEventListener(){},removeEventListener(){}});
+ if(opts.transition)w.document.startViewTransition=cb=>{opts.transition.push(cb);return {};};
+ w.fetch=async url=>{
+  const u=new URL(url,w.location.href);
+  if(u.pathname==='/api/player-intelligence'){
+   const uid=u.searchParams.get('uid');calls.push(uid);
+   if(uid==='999')return {ok:false,json:async()=>({error:'Player unavailable.'})};
+   const profile=structuredClone(fixture);profile.basicInfo.accountId=uid;profile.captainBasicInfo.accountId='1234567';profile.clanBasicInfo.captainId='1234567';profile.clanBasicInfo.clanId='987654';profile.socialInfo.accountId=uid;
+   return {ok:true,json:async()=>({profile,fetchedAt:'2026-01-01T00:00:00Z',cached:false})};
+  }
+  return fetch(u);
+ };
+ w.eval(script);t.after(()=>{w.close();assert.deepEqual(errors,[]);});
+ return {w,calls};
+}
+
+test('UID displays link valid values and safely preserve invalid legacy text',async t=>{
+ const app=await boot(t),{db,user,html}=app;
+ const player=user('alpha','player','001234'),legacy=user('legacy','player','<img src=x onerror=alert(1)>'),admin=user('admin','admin',''),organizer=user('host','organizer','223344');
+ db.prepare("INSERT INTO organizer_requests(id,uid,org_name,message,status,created) VALUES(?,?,?,?,'pending',?)").run(randomUUID(),organizer.id,'Test Org','A pending request',Date.now());
+ for(const path of ['/players/alpha','/squads']){
+  const doc=new JSDOM(await html(path)).window.document;
+  const a=doc.querySelector('a[href="/intelligence?uid=001234"]');assert.ok(a,path);assert.match(a.textContent,/001234/);
+ }
+ const legacyDoc=new JSDOM(await html('/players/legacy')).window.document;
+ assert.equal(legacyDoc.querySelector('.uid-chip').textContent,'Free Fire UID · <img src=x onerror=alert(1)>');
+ assert.equal(legacyDoc.querySelector('.uid-chip').tagName,'SPAN');assert.equal(legacyDoc.querySelector('.uid-chip img'),null);
+ assert.ok(new JSDOM(await html('/admin',admin.cookie)).window.document.querySelector('a[href="/intelligence?uid=223344"]'));
+ const profile=new JSDOM(await html('/dashboard',player.cookie)).window.document;
+ assert.equal(profile.querySelector('input[name=ff_uid]').value,'001234');
+ assert.ok(legacy.id);
+});
+
+test('direct UID links prefill, submit exactly once, show details and preserve error handling',async t=>{
+ const app=await boot(t),{w,calls}=await browser(t,app,'/intelligence?uid=001234');
+ await waitFor(()=>w.document.querySelector('.intel-player-name'));
+ assert.deepEqual(calls,['001234']);assert.equal(w.document.querySelector('#intel-uid').value,'001234');
+ assert.match(w.document.querySelector('.intel-player-name').textContent,/REDACTED PLAYER/);
+ assert.ok(w.document.querySelector('a[href="/intelligence?uid=1234567"]'));
+ assert.equal(w.document.querySelector('a[href="/intelligence?uid=987654"]'),null,'guild IDs are not player UIDs');
+ const form=w.document.querySelector('[data-intelligence-form]');form.querySelector('input').value='999';form.requestSubmit();
+ await waitFor(()=>w.document.querySelector('[data-intelligence-status]').textContent==='Player unavailable.');
+ assert.deepEqual(calls,['001234','999']);
+});
+
+test('a returned guild captain UID navigates to the captain lookup',async t=>{
+ const app=await boot(t),{w,calls}=await browser(t,app,'/intelligence?uid=001234');
+ await waitFor(()=>w.document.querySelector('a[href="/intelligence?uid=1234567"]'));
+ w.document.querySelector('a[href="/intelligence?uid=1234567"]').dispatchEvent(new w.MouseEvent('click',{bubbles:true,cancelable:true,button:0}));
+ await waitFor(()=>calls.length===2&&w.document.querySelector('.intel-player-name'));
+ assert.deepEqual(calls,['001234','1234567']);assert.equal(w.document.querySelector('#intel-uid').value,'1234567');
+});
+
+test('invalid, duplicate and overlong URL UIDs never auto-submit',async t=>{
+ const app=await boot(t);
+ for(const q of ['uid=abc','uid=123&uid=456','uid=123456789012345678901','uid=%3Cscript%3E','uid=']){
+  const {w,calls}=await browser(t,app,'/intelligence?'+q);
+  await new Promise(resolve=>setTimeout(resolve,20));assert.deepEqual(calls,[],q);assert.equal(w.document.querySelector('#intel-uid').value,'',q);
+ }
+});
+
+test('SPA links, prefetch, back and forward run lookup only on navigation',async t=>{
+ const app=await boot(t);app.user('alpha','player','001234');
+ const {w,calls}=await browser(t,app,'/players/alpha');
+ const link=w.document.querySelector('a[href="/intelligence?uid=001234"]');
+ link.dispatchEvent(new w.MouseEvent('mouseover',{bubbles:true}));await new Promise(resolve=>setTimeout(resolve,150));assert.deepEqual(calls,[]);
+ link.dispatchEvent(new w.MouseEvent('click',{bubbles:true,cancelable:true,button:0}));
+ await waitFor(()=>w.document.querySelector('.intel-player-name'));
+ assert.deepEqual(calls,['001234']);assert.equal(w.location.search,'?uid=001234');
+ w.history.back();await waitFor(()=>w.location.pathname==='/players/alpha'&&w.document.querySelector('a[href="/intelligence?uid=001234"]'));
+ w.history.forward();await waitFor(()=>calls.length===2&&w.document.querySelector('.intel-player-name'));
+ assert.deepEqual(calls,['001234','001234']);
+});
+
+test('stale asynchronous view transitions do not initiate a lookup after navigating away',async t=>{
+ const app=await boot(t);app.user('alpha','player','1234');const transitions=[];
+ const {w,calls}=await browser(t,app,'/players/alpha',{transition:transitions});
+ w.document.querySelector('a[href="/intelligence?uid=1234"]').dispatchEvent(new w.MouseEvent('click',{bubbles:true,cancelable:true,button:0}));
+ await waitFor(()=>transitions.length===1);w.history.back();await waitFor(()=>transitions.length===2);
+ transitions[0]();transitions[1]();await new Promise(resolve=>setTimeout(resolve,20));
+ assert.deepEqual(calls,[]);assert.equal(w.location.pathname,'/players/alpha');
+});

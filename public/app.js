@@ -118,11 +118,12 @@
       '<div class="skel-grid"><div class="skel skel-card"></div><div class="skel skel-card"></div><div class="skel skel-card"></div></div></div>';
   }
 
-  function swapPage(html, url) {
+  function swapPage(html, url, token) {
     var doc = new DOMParser().parseFromString(html, 'text/html');
     var fresh = doc.getElementById('content');
     if (!fresh) { location.href = url; return; }
     var apply = function () {
+      if (token !== navToken) return;
       main.innerHTML = fresh.innerHTML;
       main.removeAttribute('aria-busy');
       document.title = doc.title;
@@ -136,6 +137,7 @@
       if (searchDialog && searchDialog.open) searchDialog.close();
       syncRoleFields(main);
       syncFormatPickers(main);
+      initializeIntelligence(main);
       var live = document.querySelectorAll('.site-nav a[href]');
       var next = {};
       [].forEach.call(doc.querySelectorAll('.site-nav a.current[href]'), function (a) { next[a.getAttribute('href')] = 1; });
@@ -175,7 +177,7 @@
       if (token !== navToken) return;
       if (page.redirected) { location.href = page.finalUrl; return; }
       if (push) history.pushState({}, '', key);
-      swapPage(page.html, key);
+      swapPage(page.html, key, token);
     }).catch(function () {
       clearTimeout(wait);
       location.href = key;
@@ -527,7 +529,7 @@
     if (value === '') return [];
     return [[prefix, typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value)]];
   }
-  function intelSection(parent, index, title, subtitle, data) {
+  function intelSection(parent, index, title, subtitle, data, uidLabel) {
     var entries = intelEntries(data, '', 0);
     if (!entries.length) return;
     var section = intelNode('section', 'intel-section');
@@ -542,11 +544,20 @@
     entries.forEach(function (entry) {
       var item = intelNode('div', 'intel-data-item');
       item.appendChild(intelNode('dt', '', entry[0]));
-      item.appendChild(intelNode('dd', '', entry[1]));
+      var value = intelNode('dd');
+      if (entry[0] === uidLabel && /^[0-9]{1,20}$/.test(entry[1])) value.appendChild(intelUidLink(entry[1]));
+      else value.textContent = entry[1];
+      item.appendChild(value);
       grid.appendChild(item);
     });
     section.appendChild(grid);
     parent.appendChild(section);
+  }
+  function intelUidLink(uid) {
+    var link = intelNode('a', 'uid-link', 'UID ' + uid);
+    link.href = '/intelligence?uid=' + encodeURIComponent(uid);
+    link.setAttribute('aria-label', 'Open Player Intelligence for UID ' + uid);
+    return link;
   }
   // Image URLs are constructed locally; the server validates the provider's
   // relative asset path and fetches the bytes, so the browser never calls it.
@@ -604,7 +615,10 @@
     }
     identity.appendChild(intelNode('p', 'intel-index', '02 / PLAYER IDENTITY'));
     identity.appendChild(intelNode('h2', 'intel-player-name', basic.nickname));
-    identity.appendChild(intelNode('p', 'intel-player-uid', 'UID ' + basic.accountId + '  /  ' + basic.region));
+    var identityUid = intelNode('p', 'intel-player-uid');
+    identityUid.appendChild(intelUidLink(String(basic.accountId)));
+    identityUid.appendChild(document.createTextNode('  /  ' + basic.region));
+    identity.appendChild(identityUid);
     profile.appendChild(identity);
     var stamp = intelNode('div', 'intel-profile-stamp');
     stamp.appendChild(intelNode('span', '', payload.cached ? 'CACHED RESPONSE' : 'SOURCE RESPONSE'));
@@ -619,15 +633,15 @@
     var featured = ['nickname','accountId','region','level','liked','exp','seasonId','rank','maxRank','rankingPoints','csRank','csMaxRank','csRankingPoints'];
     Object.keys(basic).forEach(function (key) { if (featured.indexOf(key) < 0) account[key] = basic[key]; });
     intelSection(parent, '04 / ACCOUNT', 'Account information', 'Additional source fields', account);
-    intelSection(parent, '05 / GUILD', 'Guild intelligence', 'Guild information returned by the source', data.clanBasicInfo);
-    intelSection(parent, '06 / GUILD CAPTAIN', 'Guild captain', 'This is the guild captain, not necessarily the searched player', data.captainBasicInfo);
+    intelSection(parent, '05 / GUILD', 'Guild intelligence', 'Guild information returned by the source', data.clanBasicInfo, 'Captain Id');
+    intelSection(parent, '06 / GUILD CAPTAIN', 'Guild captain', 'This is the guild captain, not necessarily the searched player', data.captainBasicInfo, 'Account Id');
     intelSection(parent, '07 / PET', 'Pet details', 'Values returned by the source', data.petInfo);
     var extraProfile = {};
     Object.keys(data.profileInfo || {}).forEach(function (key) { if (key !== 'clothes' && key !== 'equipedSkills') extraProfile[key] = data.profileInfo[key]; });
     intelSection(parent, '08 / EQUIPMENT', 'Equipment', 'Outfit values returned by the source', intelSelect(data.profileInfo, [['clothes','Outfit item']]));
     intelSection(parent, '09 / SKILLS', 'Equipped skills', 'Raw values returned by the source', intelSelect(data.profileInfo, [['equipedSkills','Skill value']]));
     intelSection(parent, '10 / PROFILE', 'Profile information', 'Additional source fields', extraProfile);
-    intelSection(parent, '11 / SOCIAL', 'Social information', 'Values returned by the source', data.socialInfo);
+    intelSection(parent, '11 / SOCIAL', 'Social information', 'Values returned by the source', data.socialInfo, 'Account Id');
     intelSection(parent, '12 / CREDIT', 'Credit score', 'Values returned by the source', data.creditScoreInfo);
     intelSection(parent, '13 / MEDIA', 'Profile media', 'Source references where available', data.mediaInfo);
     intelSection(parent, '14 / ADDITIONAL', 'Additional information', 'Values returned by the source', data.diamondCostRes);
@@ -658,6 +672,17 @@
       .catch(function (err) { if (form.isConnected) { status.className = 'intel-status is-error'; status.textContent = err && err.intelFriendly ? err.message : 'Unable to reach the player service. Please try again.'; } })
       .finally(function () { form.removeAttribute('data-busy'); button.disabled = false; });
   });
+
+  // Run only after the destination is installed, never when its HTML is prefetched.
+  function initializeIntelligence(container) {
+    var form = container && container.querySelector('[data-intelligence-form]');
+    if (!form) return;
+    var params = new URLSearchParams(location.search), uids = params.getAll('uid');
+    if (uids.length !== 1 || !/^[0-9]{1,20}$/.test(uids[0])) return;
+    form.querySelector('[name=uid]').value = uids[0];
+    form.requestSubmit();
+  }
+  initializeIntelligence(document);
 
   /* ----- Forms: prevent double submits, show busy state ----- */
   document.addEventListener('submit', function (e) {
