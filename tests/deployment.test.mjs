@@ -14,5 +14,7 @@ test('Vercel entry point serves public pages without accepting ephemeral writes'
  assert.equal(page.status,200);
  assert.match(await page.text(),/Read-only preview/);
  assert.equal((await fetch(base+'/style.css')).status,200);
+ const intelligence=await fetch(base+'/intelligence');assert.equal(intelligence.status,200);assert.match(await intelligence.text(),/INITIALIZE SCAN/);
+ const invalid=await fetch(base+'/api/player-intelligence?uid=invalid');assert.equal(invalid.status,400);assert.equal(invalid.headers.get('cache-control'),'no-store');
  assert.equal((await fetch(base+'/signup',{method:'POST'})).status,503);
 });

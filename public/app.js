@@ -503,9 +503,166 @@
     }).observe(main || document.body, { childList: true, subtree: true });
   }
 
+  /* ----- Free Fire intelligence: actual upstream fields only ----- */
+  function intelNode(tag, cls, text) {
+    var el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text !== undefined) el.textContent = String(text);
+    return el;
+  }
+  function intelLabel(key) {
+    return String(key).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); });
+  }
+  function intelEntries(value, prefix, depth) {
+    if (depth > 5 || value === null || value === undefined) return [];
+    if (Array.isArray(value)) {
+      if (!value.length) return [];
+      return value.reduce(function (out, v, i) { return out.concat(intelEntries(v, prefix + ' / ' + (i + 1), depth + 1)); }, []);
+    }
+    if (typeof value === 'object') {
+      return Object.keys(value).reduce(function (out, key) {
+        return out.concat(intelEntries(value[key], prefix ? prefix + ' / ' + intelLabel(key) : intelLabel(key), depth + 1));
+      }, []);
+    }
+    if (value === '') return [];
+    return [[prefix, typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value)]];
+  }
+  function intelSection(parent, index, title, subtitle, data) {
+    var entries = intelEntries(data, '', 0);
+    if (!entries.length) return;
+    var section = intelNode('section', 'intel-section');
+    var head = intelNode('div', 'intel-section-head');
+    var titleWrap = intelNode('div');
+    titleWrap.appendChild(intelNode('p', 'intel-index', index));
+    titleWrap.appendChild(intelNode('h2', '', title));
+    head.appendChild(titleWrap);
+    head.appendChild(intelNode('p', 'intel-section-note', subtitle));
+    section.appendChild(head);
+    var grid = intelNode('dl', 'intel-data-grid');
+    entries.forEach(function (entry) {
+      var item = intelNode('div', 'intel-data-item');
+      item.appendChild(intelNode('dt', '', entry[0]));
+      item.appendChild(intelNode('dd', '', entry[1]));
+      grid.appendChild(item);
+    });
+    section.appendChild(grid);
+    parent.appendChild(section);
+  }
+  // Image URLs are constructed locally; the server validates the provider's
+  // relative asset path and fetches the bytes, so the browser never calls it.
+  function intelMediaUrl(media, kind, uid) {
+    if (!media || typeof media[kind + 'Url'] !== 'string') return null;
+    return '/api/player-intelligence-image?uid=' + encodeURIComponent(uid) + '&kind=' + encodeURIComponent(kind);
+  }
+  function intelSelect(source, fields) {
+    var result = {};
+    fields.forEach(function (pair) {
+      if (source && Object.prototype.hasOwnProperty.call(source, pair[0])) result[pair[1]] = source[pair[0]];
+    });
+    return result;
+  }
+  function intelCompetitive(parent, basic) {
+    var modes = [
+      ['Battle Royale', intelSelect(basic, [['rank','Rank code'],['maxRank','Maximum rank code'],['rankingPoints','Rank points']])],
+      ['Clash Squad', intelSelect(basic, [['csRank','Rank code'],['csMaxRank','Maximum rank code'],['csRankingPoints','Rank points']])]
+    ].filter(function (item) { return intelEntries(item[1], '', 0).length; });
+    if (!modes.length) return;
+    var section = intelNode('section', 'intel-section');
+    var heading = intelNode('div', 'intel-section-head');
+    var title = intelNode('div');
+    title.appendChild(intelNode('p', 'intel-index', '03 / COMPETITIVE'));
+    title.appendChild(intelNode('h2', '', 'Rank intelligence'));
+    heading.appendChild(title);
+    heading.appendChild(intelNode('p', 'intel-section-note', 'Rank codes and points as returned · tier names are not inferred'));
+    section.appendChild(heading);
+    var cards = intelNode('div', 'intel-rank-cards');
+    modes.forEach(function (mode) {
+      var card = intelNode('article', 'intel-rank-card');
+      card.appendChild(intelNode('p', 'intel-index', 'COMPETITIVE / ' + mode[0].toUpperCase()));
+      card.appendChild(intelNode('h3', '', mode[0]));
+      var list = intelNode('dl', 'intel-rank-list');
+      intelEntries(mode[1], '', 0).forEach(function (pair) {
+        var row = intelNode('div'); row.appendChild(intelNode('dt', '', pair[0])); row.appendChild(intelNode('dd', '', pair[1])); list.appendChild(row);
+      });
+      card.appendChild(list); cards.appendChild(card);
+    });
+    section.appendChild(cards); parent.appendChild(section);
+  }
+  function renderIntelligence(parent, payload) {
+    var data = payload.profile, basic = data.basicInfo;
+    var profile = intelNode('section', 'intel-profile');
+    var bannerUrl = intelMediaUrl(data.mediaInfo, 'banner', basic.accountId);
+    if (bannerUrl) {
+      var banner = intelNode('img', 'intel-banner'); banner.src = bannerUrl; banner.alt = ''; banner.loading = 'lazy'; banner.referrerPolicy = 'no-referrer';
+      banner.addEventListener('error', function () { banner.remove(); }); profile.appendChild(banner);
+    }
+    var identity = intelNode('div', 'intel-profile-main');
+    var avatarUrl = intelMediaUrl(data.mediaInfo, 'avatar', basic.accountId);
+    if (avatarUrl) {
+      var avatar = intelNode('img', 'intel-avatar'); avatar.src = avatarUrl; avatar.alt = 'Player avatar'; avatar.loading = 'lazy'; avatar.referrerPolicy = 'no-referrer';
+      avatar.addEventListener('error', function () { avatar.remove(); }); identity.appendChild(avatar);
+    }
+    identity.appendChild(intelNode('p', 'intel-index', '02 / PLAYER IDENTITY'));
+    identity.appendChild(intelNode('h2', 'intel-player-name', basic.nickname));
+    identity.appendChild(intelNode('p', 'intel-player-uid', 'UID ' + basic.accountId + '  /  ' + basic.region));
+    profile.appendChild(identity);
+    var stamp = intelNode('div', 'intel-profile-stamp');
+    stamp.appendChild(intelNode('span', '', payload.cached ? 'CACHED RESPONSE' : 'SOURCE RESPONSE'));
+    var when = new Date(payload.fetchedAt);
+    stamp.appendChild(intelNode('b', '', isNaN(when.getTime()) ? 'Retrieval time unavailable' : 'Retrieved ' + when.toLocaleString()));
+    profile.appendChild(stamp);
+    parent.appendChild(profile);
+    var overview = intelSelect(basic, [['level','Level'],['liked','Likes'],['exp','Experience'],['seasonId','Season ID']]);
+    intelSection(parent, '02 / OVERVIEW', 'Player overview', 'Account values returned by the source', overview);
+    intelCompetitive(parent, basic);
+    var account = {};
+    var featured = ['nickname','accountId','region','level','liked','exp','seasonId','rank','maxRank','rankingPoints','csRank','csMaxRank','csRankingPoints'];
+    Object.keys(basic).forEach(function (key) { if (featured.indexOf(key) < 0) account[key] = basic[key]; });
+    intelSection(parent, '04 / ACCOUNT', 'Account information', 'Additional source fields', account);
+    intelSection(parent, '05 / GUILD', 'Guild intelligence', 'Guild information returned by the source', data.clanBasicInfo);
+    intelSection(parent, '06 / GUILD CAPTAIN', 'Guild captain', 'This is the guild captain, not necessarily the searched player', data.captainBasicInfo);
+    intelSection(parent, '07 / PET', 'Pet details', 'Values returned by the source', data.petInfo);
+    var extraProfile = {};
+    Object.keys(data.profileInfo || {}).forEach(function (key) { if (key !== 'clothes' && key !== 'equipedSkills') extraProfile[key] = data.profileInfo[key]; });
+    intelSection(parent, '08 / EQUIPMENT', 'Equipment', 'Outfit values returned by the source', intelSelect(data.profileInfo, [['clothes','Outfit item']]));
+    intelSection(parent, '09 / SKILLS', 'Equipped skills', 'Raw values returned by the source', intelSelect(data.profileInfo, [['equipedSkills','Skill value']]));
+    intelSection(parent, '10 / PROFILE', 'Profile information', 'Additional source fields', extraProfile);
+    intelSection(parent, '11 / SOCIAL', 'Social information', 'Values returned by the source', data.socialInfo);
+    intelSection(parent, '12 / CREDIT', 'Credit score', 'Values returned by the source', data.creditScoreInfo);
+    intelSection(parent, '13 / MEDIA', 'Profile media', 'Source references where available', data.mediaInfo);
+    intelSection(parent, '14 / ADDITIONAL', 'Additional information', 'Values returned by the source', data.diamondCostRes);
+    var note = intelNode('p', 'intel-result-note', 'Match, win, kill and headshot statistics are not provided by this source response and are not estimated.');
+    parent.appendChild(note);
+  }
+  document.addEventListener('submit', function (e) {
+    var form = e.target;
+    if (!form.matches || !form.matches('[data-intelligence-form]')) return;
+    e.preventDefault();
+    if (form.hasAttribute('data-busy') || !form.reportValidity()) return;
+    var input = form.querySelector('[name=uid]'), uid = input.value;
+    var page = form.closest('.intel-page');
+    var status = page.querySelector('[data-intelligence-status]'), results = page.querySelector('[data-intelligence-results]');
+    var button = form.querySelector('button[type=submit]');
+    if (!/^[0-9]{1,20}$/.test(uid)) { status.textContent = 'Enter a numeric UID of at most 20 digits.'; return; }
+    form.setAttribute('data-busy', ''); button.disabled = true;
+    status.className = 'intel-status is-loading'; status.textContent = 'Contacting the player service…';
+    results.replaceChildren();
+    function friendlyError(message) { var err = new Error(message); err.intelFriendly = true; return err; }
+    fetch('/api/player-intelligence?uid=' + encodeURIComponent(uid), {credentials: 'same-origin', cache: 'no-store'})
+      .then(function (res) { return res.json().catch(function () { return {}; }).then(function (body) { if (!res.ok) throw friendlyError(typeof body.error === 'string' ? body.error : 'Player lookup is unavailable. Please try again.'); return body; }); })
+      .then(function (body) {
+        if (!form.isConnected) return;
+        if (!body.profile || !body.profile.basicInfo) throw friendlyError('The player service returned an incomplete profile.');
+        renderIntelligence(results, body); status.className = 'intel-status'; status.textContent = 'Profile retrieved from the player service.';
+      })
+      .catch(function (err) { if (form.isConnected) { status.className = 'intel-status is-error'; status.textContent = err && err.intelFriendly ? err.message : 'Unable to reach the player service. Please try again.'; } })
+      .finally(function () { form.removeAttribute('data-busy'); button.disabled = false; });
+  });
+
   /* ----- Forms: prevent double submits, show busy state ----- */
   document.addEventListener('submit', function (e) {
     var form = e.target;
+    if (form.matches && form.matches('[data-intelligence-form]')) return;
     if (!form.querySelector || form.hasAttribute('data-busy')) { e.preventDefault(); return; }
     form.setAttribute('data-busy', '');
     var btn = form.querySelector('button:not([type=button]):not(.pw-toggle)');
