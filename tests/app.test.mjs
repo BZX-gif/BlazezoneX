@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
+import {createHash,randomUUID} from 'node:crypto';
 import {createApp} from '../server.mjs';
 
 test('HTTP and SQLite: accounts, competition, recruitment and moderation',async t=>{
@@ -88,6 +89,45 @@ test('HTTP and SQLite: accounts, competition, recruitment and moderation',async 
   await status(`/squads/${sid}/approve`,303,{player:dbid('users','handle','bravo')},a);
   await status(`/squads/${sid}/approve`,409,{player:dbid('users','handle','charlie')},a);
   await status(`/squads/${sid}`,200,null,a);await status(`/squads/${sid}`,200);
+ });
+ await t.test('free agents request squads from cards and drop off the board when they join',async()=>{
+  // Users and sessions are created directly in the DB so the shared auth rate bucket stays untouched.
+  const directUser=handle=>{const uid=randomUUID(),token=createHash('sha256').update(`tok:${handle}`).digest('hex');
+   db.prepare('INSERT INTO users(id,email,password,name,handle,role) VALUES(?,?,?,?,?,?)').run(uid,`${handle}@example.org`,`${'0'.repeat(32)}:${'0'.repeat(128)}`,handle,handle,'player');
+   db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(createHash('sha256').update(token).digest('hex'),uid,Date.now()+3600000);
+   return {uid,cookie:`bzx=${token}`};};
+  const d=directUser('delta'),e=directUser('echo');
+  // A free agent who creates a squad becomes a captain and closes their own listing
+  await status('/lft',303,{ff_uid:'55667788',game_role:'Rusher'},e.cookie);
+  assert.match(await (await status('/squads',200)).text(),/\/players\/echo/);
+  await status('/squads',303,{name:'Delta Squad',description:'Fresh roster',language:'Hindi',mode:'Squad',capacity:4},e.cookie);const dsid=dbid('squads','name','Delta Squad');
+  assert.equal(db.prepare("SELECT lft FROM users WHERE handle='echo'").get().lft,0);
+  assert.ok(!(await (await status('/squads',200)).text()).includes('/players/echo'));
+  // Free agents send join requests straight from the squad directory card
+  await status('/lft',303,{ff_uid:'11223344',game_role:'IGL'},d.cookie);
+  const board=await (await status('/squads',200,null,d.cookie)).text();
+  assert.match(board,/\/players\/delta/);assert.match(board,/Request to join/);
+  await status(`/squads/${dsid}/request`,303,{},d.cookie);
+  assert.match(await (await status('/squads',200,null,d.cookie)).text(),/Request sent/);
+  assert.match(await (await status('/dashboard',200,null,d.cookie)).text(),/My join requests/);
+  await status(`/squads/${dsid}/leave`,303,{},d.cookie); // withdraw from the dashboard
+  assert.ok(!(await (await status('/dashboard',200,null,d.cookie)).text()).includes('My join requests'));
+  // Request again — only the captain approves, and joining closes the free-agent listing
+  await status(`/squads/${dsid}/request`,303,{},d.cookie);
+  await status(`/squads/${dsid}/approve`,403,{player:d.uid},a);
+  await status(`/squads/${dsid}/approve`,303,{player:d.uid},e.cookie);
+  await status(`/squads/${dsid}/approve`,404,{player:d.uid},e.cookie);
+  assert.equal(db.prepare("SELECT lft FROM users WHERE handle='delta'").get().lft,0);
+  assert.ok(!(await (await status('/squads',200)).text()).includes('/players/delta'));
+  // The squad page becomes a clear member view with a leave button
+  const memberPage=await (await status(`/squads/${dsid}`,200,null,d.cookie)).text();
+  assert.match(memberPage,/You're in/);assert.match(memberPage,/Leave squad/);
+  assert.ok(!memberPage.includes(`/squads/${dsid}/delete`));
+  assert.match(await (await status('/dashboard',200,null,d.cookie)).text(),/My squads/);
+  await status(`/squads/${dsid}/leave`,303,{},d.cookie);
+  // Leaving restores the normal squad page with the join call-to-action
+  const leftPage=await (await status(`/squads/${dsid}`,200,null,d.cookie)).text();
+  assert.match(leftPage,/Request to join/);assert.ok(!leftPage.includes('Leave squad'));
  });
  await t.test('one owned squad per player, concurrent creates and legacy owners',async()=>{
   const second={name:'Second Team',description:'Another roster',language:'English',mode:'Squad',capacity:4};

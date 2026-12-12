@@ -747,6 +747,19 @@ tr.top-3 .lb-rank{color:var(--ember);border-color:rgba(255,128,102,.4)}
 .lft-ic{display:grid;place-items:center;width:33px;height:33px;border-radius:9px;background:rgba(53,215,255,.08);color:var(--cyan)}
 .lft-hint{margin-left:auto;color:var(--dim);font-size:9px;font-weight:500}
 .lft-fields{grid-template-columns:repeat(3,minmax(0,1fr))}
+.card-join{margin-top:auto;padding-top:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.card-join .badge{flex:0 0 auto}
+.squad-role-note{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:18px;padding:15px 17px;border:1px solid var(--line);border-radius:13px;background:rgba(14,20,36,.55)}
+.squad-role-note b{display:block;margin-bottom:3px;color:var(--ink-soft);font-size:13px}
+.squad-role-note .card-meta{margin:0}
+.squad-role-note form,.squad-role-note .btn-sm{margin-left:auto}
+.joined-note{border-color:rgba(200,255,77,.3);background:rgba(200,255,77,.05)}
+.squad-how{display:flex;align-items:center;justify-content:space-between;gap:22px;flex-wrap:wrap;margin-bottom:26px}
+.squad-how h2{margin:0;font-size:20px}
+.how-steps{list-style:none;display:flex;gap:20px;flex-wrap:wrap;counter-reset:how;margin:0;padding:0}
+.how-steps li{counter-increment:how;display:flex;align-items:center;gap:9px;max-width:240px;color:var(--muted);font-size:11px;line-height:1.55}
+.how-steps li b{color:var(--ink-soft)}
+.how-steps li::before{content:counter(how,decimal-leading-zero);flex:0 0 auto;display:grid;place-items:center;width:27px;height:27px;border-radius:9px;background:rgba(53,215,255,.08);color:var(--cyan);font:700 10px var(--font-display)}
 .squad-profile-hero{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) 230px;align-items:center;gap:30px;margin:-34px calc((100vw - min(var(--page),calc(100vw - 64px)))/-2) 32px;padding:48px max(32px,calc((100vw - var(--page))/2));border-bottom:1px solid var(--line);background:radial-gradient(circle at 12% 40%,rgba(53,215,255,.13),transparent 28%),radial-gradient(circle at 80% 20%,rgba(166,120,255,.12),transparent 35%),#0b1020;overflow:hidden}
 .squad-profile-hero::after{content:"SQUADLINK";position:absolute;right:-10px;bottom:-35px;color:rgba(53,215,255,.03);font-family:var(--font-display);font-size:140px;font-weight:700;letter-spacing:-.07em;pointer-events:none}
 .squad-hero-emblem{position:relative;display:grid;place-items:center;width:132px;height:132px;clip-path:polygon(24% 0,76% 0,100% 24%,100% 76%,76% 100%,24% 100%,0 76%,0 24%);background:linear-gradient(135deg,hsl(var(--avatar-hue) 85% 64% / .55),hsl(calc(var(--avatar-hue) + 70) 85% 52% / .14));box-shadow:inset 0 0 0 1px hsl(var(--avatar-hue) 90% 80% / .25)}
