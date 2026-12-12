@@ -41,7 +41,7 @@ async function browser(t,app,path,opts={}){
    if(uid==='999')return {ok:false,json:async()=>({error:'Player unavailable.'})};
    const profile=structuredClone(fixture);profile.basicInfo.accountId=uid;profile.captainBasicInfo.accountId='1234567';profile.clanBasicInfo.captainId='1234567';profile.clanBasicInfo.clanId='987654';profile.socialInfo.accountId=uid;
    if(opts.transform)opts.transform(profile);
-   return {ok:true,json:async()=>({profile,fetchedAt:'2026-01-01T00:00:00Z',cached:false})};
+   return {ok:true,json:async()=>({profile,fetchedAt:'2026-01-01T00:00:00Z',cached:!!opts.cached})};
   }
   return fetch(u);
  };
@@ -64,6 +64,22 @@ test('UID displays link valid values and safely preserve invalid legacy text',as
  const profile=new JSDOM(await html('/dashboard',player.cookie)).window.document;
  assert.equal(profile.querySelector('input[name=ff_uid]').value,'001234');
  assert.ok(legacy.id);
+});
+
+test('Paper branding is visible while preserving provider and cache attribution',async t=>{
+ const app=await boot(t);
+ const page=new JSDOM(await app.html('/intelligence')).window.document;
+ assert.match(page.querySelector('.intel-topline').textContent,/PAPER \/ PLAYER INTELLIGENCE/);
+ assert.match(page.querySelector('.intel-kicker').textContent,/Paper/);
+ assert.match(page.querySelector('.intel-source').textContent,/PAPER/);
+ assert.match(page.querySelector('.intel-footnote').textContent,/independent, unofficial data provider/);
+ assert.doesNotMatch(page.querySelector('.intel-page').textContent,/SOURCE \/ PLAYER-INFO/);
+ for(const cached of [false,true]){
+  const {w}=await browser(t,app,'/intelligence?uid=001234',{cached});
+  await waitFor(()=>w.document.querySelector('.intel-profile-stamp'));
+  assert.equal(w.document.querySelector('.intel-profile-stamp span').textContent,cached?'PAPER / CACHED RESPONSE':'PAPER / FRESH RESPONSE');
+  assert.match(w.document.querySelector('[data-intelligence-status]').textContent,/Paper · Profile retrieved from the player service/);
+ }
 });
 
 test('direct UID links prefill, submit exactly once, show details and preserve error handling',async t=>{

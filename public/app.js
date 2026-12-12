@@ -633,7 +633,7 @@
     identity.appendChild(identityUid);
     profile.appendChild(identity);
     var stamp = intelNode('div', 'intel-profile-stamp');
-    stamp.appendChild(intelNode('span', '', payload.cached ? 'CACHED RESPONSE' : 'SOURCE RESPONSE'));
+    stamp.appendChild(intelNode('span', '', payload.cached ? 'PAPER / CACHED RESPONSE' : 'PAPER / FRESH RESPONSE'));
     var when = new Date(payload.fetchedAt);
     stamp.appendChild(intelNode('b', '', isNaN(when.getTime()) ? 'Retrieval time unavailable' : 'Retrieved ' + when.toLocaleString()));
     profile.appendChild(stamp);
@@ -679,7 +679,7 @@
       .then(function (body) {
         if (!form.isConnected) return;
         if (!body.profile || !body.profile.basicInfo) throw friendlyError('The player service returned an incomplete profile.');
-        renderIntelligence(results, body); status.className = 'intel-status'; status.textContent = 'Profile retrieved from the player service.';
+        renderIntelligence(results, body); status.className = 'intel-status'; status.textContent = 'Paper · Profile retrieved from the player service.';
       })
       .catch(function (err) { if (form.isConnected) { status.className = 'intel-status is-error'; status.textContent = err && err.intelFriendly ? err.message : 'Unable to reach the player service. Please try again.'; } })
       .finally(function () { form.removeAttribute('data-busy'); button.disabled = false; });
