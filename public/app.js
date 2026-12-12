@@ -128,8 +128,12 @@
       main.removeAttribute('aria-busy');
       document.title = doc.title;
       if (doc.body) { document.body.className = doc.body.className; document.body.setAttribute('data-page', doc.body.getAttribute('data-page') || 'home'); }
-      var metaDesc = document.querySelector('meta[name=description]'), nextDesc = doc.querySelector('meta[name=description]');
-      if (metaDesc && nextDesc) metaDesc.setAttribute('content', nextDesc.getAttribute('content') || '');
+      var routeMeta = ['meta[name="description"]', 'meta[property="og:url"]', 'meta[property="og:title"]',
+        'meta[property="og:description"]', 'meta[name="twitter:title"]', 'meta[name="twitter:description"]'];
+      routeMeta.forEach(function (selector) {
+        var current = document.head.querySelector(selector), incoming = doc.head.querySelector(selector);
+        if (current && incoming) current.content = incoming.content;
+      });
       var liveAccount = document.querySelector('.account'), nextAccount = doc.querySelector('.account');
       if (liveAccount && nextAccount) liveAccount.innerHTML = nextAccount.innerHTML;
       var liveTools = document.querySelector('.header-tools'), nextTools = doc.querySelector('.header-tools');
