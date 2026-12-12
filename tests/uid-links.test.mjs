@@ -40,6 +40,7 @@ async function browser(t,app,path,opts={}){
    const uid=u.searchParams.get('uid');calls.push(uid);
    if(uid==='999')return {ok:false,json:async()=>({error:'Player unavailable.'})};
    const profile=structuredClone(fixture);profile.basicInfo.accountId=uid;profile.captainBasicInfo.accountId='1234567';profile.clanBasicInfo.captainId='1234567';profile.clanBasicInfo.clanId='987654';profile.socialInfo.accountId=uid;
+   if(opts.transform)opts.transform(profile);
    return {ok:true,json:async()=>({profile,fetchedAt:'2026-01-01T00:00:00Z',cached:false})};
   }
   return fetch(u);
@@ -75,6 +76,33 @@ test('direct UID links prefill, submit exactly once, show details and preserve e
  const form=w.document.querySelector('[data-intelligence-form]');form.querySelector('input').value='999';form.requestSubmit();
  await waitFor(()=>w.document.querySelector('[data-intelligence-status]').textContent==='Player unavailable.');
  assert.deepEqual(calls,['001234','999']);
+});
+
+test('account and captain Unix timestamps display readable local dates without changing other values',async t=>{
+ const app=await boot(t),{w}=await browser(t,app,'/intelligence?uid=001234',{transform:profile=>{profile.captainBasicInfo.lastLoginAt=1796873180;}});
+ await waitFor(()=>w.document.querySelector('.intel-player-name'));
+ const section=title=>[...w.document.querySelectorAll('.intel-section')].find(el=>el.querySelector('h2')?.textContent===title);
+ const field=(sectionEl,label)=>[...sectionEl.querySelectorAll('.intel-data-item')].find(el=>el.querySelector('dt').textContent===label)?.querySelector('dd').textContent;
+ const options={year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit',timeZoneName:'short'};
+ const account=section('Account information'),captain=section('Guild captain');
+ for(const [el,label,seconds] of [[account,'Account created',1612936719],[account,'Last login',1796957645],[captain,'Account created',1630143421],[captain,'Last login',1796873180]])
+  assert.equal(field(el,label),new w.Date(seconds*1000).toLocaleString(undefined,options));
+ assert.match(account.textContent,/dates in your local time/);assert.match(captain.textContent,/dates in your local time/);
+ assert.equal(field(account,'Badge Cnt'),'11');
+});
+
+test('unrecognized timestamps and zero placeholders are not fabricated as dates',async t=>{
+ const app=await boot(t),{w}=await browser(t,app,'/intelligence?uid=001234',{transform:profile=>{
+  profile.basicInfo.createAt='not-a-timestamp';profile.basicInfo.lastLoginAt='0';
+  profile.captainBasicInfo.createAt='1796873180000';profile.captainBasicInfo.lastLoginAt=null;
+ }});
+ await waitFor(()=>w.document.querySelector('.intel-player-name'));
+ const section=title=>[...w.document.querySelectorAll('.intel-section')].find(el=>el.querySelector('h2')?.textContent===title);
+ const field=(el,label)=>[...el.querySelectorAll('.intel-data-item')].find(item=>item.querySelector('dt').textContent===label)?.querySelector('dd').textContent;
+ assert.equal(field(section('Account information'),'Account created'),'not-a-timestamp');
+ assert.equal(field(section('Account information'),'Last login'),'0');
+ assert.equal(field(section('Guild captain'),'Account created'),'1796873180000');
+ assert.equal(field(section('Guild captain'),'Last login'),undefined);
 });
 
 test('a returned guild captain UID navigates to the captain lookup',async t=>{
