@@ -26,19 +26,6 @@ To review the product with realistic sample content (approved hosts, a pending a
 - `shadow@example.demo` / `arjun@example.demo` — joined players
 - `venom@example.demo` — joined Mystic Ghosts player (`demo-cup-4` / `WEEKND` room-access verification)
 
-## Event Hub & regular circuit updates
-
-`/events` is a public, mobile-friendly home for the live community schedule. Its **Winterlands / Before Dawn** hero uses a clean crop of the poster image supplied in the conversation (`public/winterlands-banner.webp`)—the surrounding chat/player UI was removed. Below it, the hub is populated from real public BlazeZoneX records:
-
-- A live countdown and lobby-fill snapshot for the next published event, plus current `Ongoing` tournaments and recent completions.
-- Search and Solo / Duo / Squad filters, an open-registration filter, truthful lobby status, and pagination.
-- Save-event and add-to-calendar controls connected to the existing personal dashboard and private calendar feed.
-- A **Match Day Radar** with countdowns for scheduled public matches (never room credentials), alongside current live tournaments and 30-day verified results.
-- A fresh Community Pulse and current free-agent cards so players can find new discussion and teammates without leaving the hub.
-- A 30-day completed-event pulse so repeat visitors can see what changed since their last visit. Drafts and private events are excluded throughout.
-
-No event is invented to fill an empty calendar; the page shows an honest empty state until approved organizers publish one. The Event Hub is linked in primary navigation, on the home page and in the footer.
-
 ## Competitor Toolkit & SquadLink recruitment
 
 - **Global search**: `/search` and `Ctrl/Cmd+K` search public non-draft tournaments, squads, players, approved organizers and static help guides. Instant results come from `/api/search`; private events, drafts and unapproved hosts are excluded. SQL matching is literal and case-insensitive on both SQLite and Postgres (`%` and `_` are not wildcards).
@@ -81,11 +68,9 @@ Reproduce the numbers with `npm run bench` (400 users, 150 tournaments, ~10.8k r
 
 ## Quality & deployment
 
-Run `npm run lint` for syntax checks across the server, `lib/`, client script, seeder and tests, and `npm test` for 71 checks across 12 files, including HTTP/SQLite/Postgres (PGlite) integration, official in-game poster gallery, end-to-end admin-superset hosting, tournament, career and SquadLink workflows, and browser/server loading-deadline regressions. The redesign was additionally verified in Chromium across 320–1920px with 99 overflow/accessibility audits, real player/organizer/admin workflows, room-secrecy checks, and zero console errors (details in `docs/DESIGN.md`). For durable Vercel deployment, apply the Postgres migration chain through `202612110004_admin_superset.sql` **before** deploying code; see [Supabase deployment](docs/SUPABASE.md) and [delivery notes](docs/DELIVERY.md).
+Run `npm run lint` for syntax checks across the server, `lib/`, client script, seeder and tests, and `npm test` for 70 checks across 11 files, including HTTP/SQLite/Postgres (PGlite) integration, end-to-end admin-superset hosting, tournament, career and SquadLink workflows, and browser/server loading-deadline regressions. The redesign was additionally verified in Chromium across 320–1920px with 99 overflow/accessibility audits, real player/organizer/admin workflows, room-secrecy checks, and zero console errors (details in `docs/DESIGN.md`). For durable Vercel deployment, apply the Postgres migration chain through `202612110004_admin_superset.sql` **before** deploying code; see [Supabase deployment](docs/SUPABASE.md) and [delivery notes](docs/DELIVERY.md).
 
 ## Official In-Game Event Posters
-
-`/official-events` is an image-only gallery, kept separate from the community tournament hub. When poster artwork is supplied, place it in `public/official-event-posters/` and register its image path and alt text in `OFFICIAL_EVENT_POSTERS` in `server.mjs`; no event database or publishing forms are used.
 
 ## Player Intelligence
 

@@ -13,9 +13,8 @@ test('HTTP and SQLite: accounts, competition, recruitment and moderation',async 
  const dbid=(table,column,value)=>db.prepare(`SELECT id FROM ${table} WHERE ${column}=?`).get(value).id;
  let organizer,a,b,c,tid,sid,mid;
  await t.test('public routes and access controls',async()=>{
-  for(const page of ['/','/events','/tournaments','/squads','/rankings','/community','/info/privacy'])await status(page,200);
-  const events=await(await status('/events',200)).text();assert.match(events,/Upcoming events/);assert.match(events,/winterlands-banner\.webp/);assert.match(events,/2026 WINTERLANDS/);assert.match(events,/No upcoming community events yet/);
-  const banner=await status('/winterlands-banner.webp',200);assert.match(banner.headers.get('content-type'),/image\/webp/);assert.ok(Number(banner.headers.get('content-length'))<150000);
+  for(const page of ['/','/tournaments','/squads','/rankings','/community','/info/privacy'])await status(page,200);
+  await status('/events',404);await status('/official-events',404);await status('/winterlands-banner.webp',404);
   const shell=await status('/',200);
   assert.match(shell.headers.get('content-security-policy'),/default-src 'none'/);
   assert.match(shell.headers.get('content-security-policy'),/connect-src 'self'/,'same-origin SPA prefetch/navigation must be allowed');
