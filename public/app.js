@@ -375,32 +375,6 @@
     else copyText(url).then(function () { done('Link copied'); }, function () { done('Copy unavailable'); });
   });
 
-  /* ----- Temporary Example Lab: prefill for review only, never submit ----- */
-  document.addEventListener('click', function (e) {
-    var btn = e.target.closest ? e.target.closest('[data-example-target]') : null;
-    if (btn) {
-      var target = null;
-      try { target = main && main.querySelector(btn.getAttribute('data-example-target')); } catch (err) {}
-      var valid = target && !target.closest('.example-lab') && !target.disabled && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) && !/^(hidden|password|file|submit|button|checkbox|radio)$/.test(target.type || '');
-      if (!valid) { announceExample(btn, 'Open or sign in to the real form on this page before using this template.'); return; }
-      var closed = target.closest('details:not([open])'); if (closed) closed.open = true;
-      target.value = btn.getAttribute('data-example-value') || '';
-      target.dispatchEvent(new Event('input', { bubbles: true }));
-      target.dispatchEvent(new Event('change', { bubbles: true }));
-      target.focus(); target.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
-      announceExample(btn, 'Example inserted into the real form. Replace every sample detail, review, then submit only when ready.');
-      return;
-    }
-    var jump = e.target.closest ? e.target.closest('a[href="#example-lab"]') : null;
-    if (jump) { var lab = document.querySelector('.example-lab details'); if (lab) lab.open = true; }
-  });
-  function announceExample(btn, message) {
-    var lab = btn.closest('.example-lab'); if (!lab) return;
-    var status = lab.querySelector('[data-example-status]');
-    if (!status) { status = document.createElement('p'); status.className = 'example-status'; status.setAttribute('role', 'status'); status.setAttribute('data-example-status', ''); lab.querySelector('.example-body').appendChild(status); }
-    status.textContent = message;
-  }
-
   /* ----- Official tournament format summary (Solo / Duo / Squad) ----- */
   var FORMAT_COPY = {
     'Solo:solo': ['48 players · individual', 'Official 48-player custom lobby · fixed capacity'],

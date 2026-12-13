@@ -55,7 +55,6 @@ The migration is additive and safe to run before the old build stops serving tra
    - `APP_ORIGIN` — `https://blazezonex.vercel.app` (or your exact custom HTTPS origin, no trailing slash).
    - `ADMIN_EMAIL` — comma-separated email allowlist for platform owner account(s), e.g. `you@yourdomain.com`. Only these accounts are promoted to `admin` on signup/login and can approve or revoke organizer hosting; never grant `admin` to ordinary organizers or moderators. Use separate credentials, origin and `ADMIN_EMAIL` for any separate preview database.
    - `DATABASE_CA_CERT` — optional Production Config PEM if needed (below).
-   - `SHOW_EXAMPLES` — set `0` to remove all temporary Example Lab UI globally (default `1`).
    - `CROWNREIGN_VIDEO_ID` — optional 11-character YouTube video ID.
    - `PGQUERY_MS` — optional client-side query deadline (default `8000`); `REQUEST_TIMEOUT_MS` — optional overall server request deadline (default `15000`). Both prevent a stalled connection from producing an endless browser spinner; the Postgres startup packet also sets 5-second statement and lock timeouts.
 

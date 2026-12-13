@@ -17,7 +17,6 @@ import {makeOrganizerViews} from './lib/organizer-views.mjs';
 import * as cups from './lib/tournament-service.mjs';
 import {calendarFile,cleanQuery,downloadName,parseSheetImport,rankingsCsv,rosterCsv,sheetTemplate,standingsCsv} from './lib/toolkit.mjs';
 import {makeToolkitViews} from './lib/toolkit-views.mjs';
-import {renderExampleLab} from './lib/examples.mjs';
 import {hasOrganizerAccess,hasPlayerAccess,hasStaffAccess,playerRoleSql} from './lib/access.mjs';
 const derive=promisify(scrypt),gzipAsync=promisify(gzipCb),brotliAsync=promisify(brotliCb), now=Date.now, id=randomUUID;
 const esc=(s='')=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -66,7 +65,6 @@ const icons={
  download:'<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
  share:'<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.5 6.8-4M8.6 13.5l6.8 4"/>',
  close:'<path d="m6 6 12 12M18 6 6 18"/>',
- sparkles:'<path d="m12 3-1.6 4.4L6 9l4.4 1.6L12 15l1.6-4.4L18 9l-4.4-1.6L12 3Z"/><path d="m5 15-.9 2.1L2 18l2.1.9L5 21l.9-2.1L8 18l-2.1-.9L5 15Zm14-2-1 2-2 1 2 1 1 2 1-2 2-1-2-1-1-2Z"/>',
  compare:'<path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/>'
 };
 const ic=(name,cls='')=>`<svg class="ic${cls?' '+cls:''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]||''}</svg>`;
@@ -135,11 +133,10 @@ const featureVisual=kind=>{
  };
  return `<svg class="feature-visual" viewBox="0 0 160 120" fill="none" aria-hidden="true"><g stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${shapes[kind]||shapes.tournaments}</g></svg>`;
 };
-function layout(path,u,body,{examples,baseUrl}){
+function layout(path,u,body,{baseUrl}){
  const shareImage=esc(`${baseUrl}/blazezonex-share.jpg?v=${version('blazezonex-share.jpg')}`);
  const shareAlt='BlazeZoneX — Feel the fire. Own the zone. Three esports players stand in front of a glowing violet and cyan X.';
  const current=href=>path===href||(href!=='/'&&path.startsWith(href+'/'));
- const showExample=examples&&path!=='/intelligence';
  const [title,desc]=pageMeta(path),rawTheme=path.split('/').filter(Boolean)[0]||'home';
  const theme=['home','tournaments','events','squads','rankings','community','dashboard','organizer','admin','login','signup','players','info','search','intelligence'].includes(rawTheme)?rawTheme:'home';
  return `<!doctype html>
@@ -181,13 +178,13 @@ function layout(path,u,body,{examples,baseUrl}){
  <div class="header-inner">
   ${logo('nav')}
   <nav class="site-nav" id="site-nav" aria-label="Main navigation">${nav.map(([href,label,icon])=>`<a href="${href}"${current(href)?' class="current" aria-current="page"':''}>${ic(icon)}<span>${label}</span></a>`).join('')}</nav>
-  <div class="header-tools"><a class="header-tool search-trigger${path==='/search'?' current':''}" href="/search" data-search-open>${ic('search')}<span>Search</span><kbd aria-hidden="true">⌘K</kbd></a>${showExample?`<a class="header-tool example-trigger" href="#example-lab" aria-label="View examples for this page">${ic('sparkles')}<span>Examples</span></a>`:''}</div>
+  <div class="header-tools"><a class="header-tool search-trigger${path==='/search'?' current':''}" href="/search" data-search-open>${ic('search')}<span>Search</span><kbd aria-hidden="true">⌘K</kbd></a></div>
   <div class="account">${u?`<a class="account-link" href="/dashboard"><span class="account-avatar" style="--avatar-hue:${hueFor(u.handle)}">${esc(initials(u.name).slice(0,1))}</span><span>Dashboard</span></a>${form('/logout','','Sign out','inline')}`:`<a class="account-link" href="/login">Sign in</a><a class="button nav-join" href="/signup"><span class="nav-join-full">Join the arena</span><span class="nav-join-short">Join</span>${ic('arrow')}</a>`}</div>
   <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Toggle navigation menu"><span></span><span></span><span></span></button>
  </div>
 </header>
 <dialog class="search-dialog" id="search-dialog" aria-labelledby="search-dialog-title"><div class="search-dialog-head"><div><p class="eyebrow">Network command</p><h2 id="search-dialog-title">Search BlazeZoneX</h2></div><button type="button" class="icon-button" data-search-close aria-label="Close search">${ic('close')}</button></div><form action="/search" method="get" role="search" data-dialog-search><span>${ic('search')}</span><label class="sr-only" for="command-q">Search tournaments, squads, players and guides</label><input id="command-q" name="q" type="search" minlength="2" maxlength="60" required placeholder="Tournament, squad, @handle or guide…" autocomplete="off"><button class="btn">Go</button></form><div class="instant-results" data-search-results aria-live="polite"><p class="search-hint">Type at least two characters for instant results, or jump to a tool:</p><div class="command-shortcuts"><a href="/tournaments?state=Registration+open&amp;slots=1">${ic('trophy')}Open lobbies</a><a href="/squads?recruiting=1">${ic('users')}Recruiting squads</a><a href="/rankings">${ic('chart')}Compare rankings</a><a href="/info/contact">${ic('flag')}Report an issue</a></div></div><p class="search-dialog-foot"><kbd>Esc</kbd> close <span>·</span> <kbd>Enter</kbd> full search <span>·</span> Private events stay private</p></dialog>
-<main id="content" tabindex="-1">${body}${renderExampleLab(path,u,{esc,ic,enabled:showExample})}</main>
+<main id="content" tabindex="-1">${body}</main>
 <footer class="site-footer">
  <div class="footer-inner">
   <div class="footer-col footer-brand">${logo('footer')}<p>India’s independent competitive gaming network. Built for fearless players, verified organizers and the squads behind every Booyah.</p><span class="network-status"><i></i>Circuit online · Season 01</span></div>
@@ -201,7 +198,7 @@ function layout(path,u,body,{examples,baseUrl}){
 </body>
 </html>`;
 }
-export function createApp(file=':memory:', origin='', {readOnly=false,pool,adminEmail=process.env.ADMIN_EMAIL||'',anonTtl=5000,showExamples=process.env.SHOW_EXAMPLES!=='0',freeFireFetch=fetch,requestTimeoutMs=Number(process.env.REQUEST_TIMEOUT_MS)||15000}={}){
+export function createApp(file=':memory:', origin='', {readOnly=false,pool,adminEmail=process.env.ADMIN_EMAIL||'',anonTtl=5000,freeFireFetch=fetch,requestTimeoutMs=Number(process.env.REQUEST_TIMEOUT_MS)||15000}={}){
  const requestTimeout=Number.isFinite(Number(requestTimeoutMs))&&Number(requestTimeoutMs)>0?Number(requestTimeoutMs):15000;
  // Use a trusted public origin for cached share previews and calendar links, never the request Host.
  const baseUrl=origin?new URL(origin).origin:'https://blazezonex.vercel.app';
@@ -254,7 +251,7 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
   res.end=function(...args){return timedOut||res.writableEnded?res:endResponse(...args);};
   let u,path='/',anonKey='';
   const html=async(s,status=200)=>{
-   const doc=layout(path,u,(readOnly?`<p class="notice">${ic('alert')}<span>Read-only preview: accounts and registrations are unavailable on this deployment.</span></p>`:'')+s,{examples:showExamples,baseUrl});
+   const doc=layout(path,u,(readOnly?`<p class="notice">${ic('alert')}<span>Read-only preview: accounts and registrations are unavailable on this deployment.</span></p>`:'')+s,{baseUrl});
    if(anonKey&&status===200&&!u){
     if(anonPages.size>=ANON_MAX)anonPages.delete(anonPages.keys().next().value);
     anonPages.set(anonKey,{epoch:contentEpoch,at:now(),doc});

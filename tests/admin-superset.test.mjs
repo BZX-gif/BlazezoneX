@@ -16,7 +16,7 @@ const future=m=>new Date(Date.now()+19800000+m*60000).toISOString().slice(0,16);
 const baseDraft={title:'Admin Arena Cup',description:'Official admin-hosted lobby',rules:'Play fair',starts:future(180),deadline:future(120)};
 
 async function boot(t){
- const {server,db}=createApp(':memory:','',{adminEmail:'owner@example.org',showExamples:false});
+ const {server,db}=createApp(':memory:','',{adminEmail:'owner@example.org'});
  server.listen(0,'127.0.0.1');await once(server,'listening');
  t.after(()=>{server.close();db.close();});
  const origin=`http://127.0.0.1:${server.address().port}`;

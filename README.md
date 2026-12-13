@@ -35,13 +35,6 @@ To review the product with realistic sample content (approved hosts, a pending a
 - **Career & comparison**: player and admin profiles include circuit totals, per-match average and five recent scored matches alongside public tournament history. An admin with an organizer identity sees both hosted and played events without losing their competitive record. `/rankings?p1=handle-a&p2=handle-b&mode=Solo` compares two individual contenders (points, eliminations, scored matches, average and public events); change or omit `mode` for Duo/Squad/all-format records. Team placement is never multiplied across a roster.
 - **SquadLink**: players and admins can mark themselves open to recruitment, appear on the free-agent board, send/respond to invitations, request tryouts and own one squad. Free agents can send join requests straight from any recruiting squad card (with Request sent / Invited / You're in states right on the card), track every pending request under **My join requests** on the dashboard and withdraw in one tap. Squad pages switch to a clear member view — a "You're in" banner, the viewer marked on the roster and a Leave squad button — and return to the normal visitor page after leaving. Joining a squad (accepted invitation, approved request or creating your own) closes the free-agent listing automatically; leaving never silently restores it, players re-list explicitly. Squad owners can set a needed in-game role and scrim/play schedule; `/squads?role=…&language=…&mode=…&recruiting=1` filters them, while `q=` also matches schedule text. Full squads never advertise recruiting even if the flag was left on.
 
-### Temporary Example Lab — single switch for removal
-
-Pages currently include clearly labelled **`SAMPLE · NOT LIVE DATA`** examples (and a host bulk-score copy/paste sheet) so the toolkit is easy to evaluate. All samples live centrally in **`lib/examples.mjs`** and are injected by the shared `layout()` shell—no real account, ranking or Room credential is involved, and sample buttons never submit real forms.
-
-- **Disable everywhere immediately**: set **`SHOW_EXAMPLES=0`** in the environment (documented in `.env.example`). The header trigger and every page's Example Lab disappear; all real toolkit features remain.
-- **Permanent removal**: remove `lib/examples.mjs`, its import/call in `server.mjs`, the Examples trigger in `layout()`, the `[data-example-target]` prefill handler in `public/app.js`, and the `.example-*` rules in `public/style.css`. A regression test verifies `SHOW_EXAMPLES=0` across every route family.
-
 ## Circuit OS visual identity
 
 The complete product—not only the landing page—uses an original electric-violet × laser-cyan × chartreuse-volt × ember/gold design system:
