@@ -81,7 +81,11 @@ Reproduce the numbers with `npm run bench` (400 users, 150 tournaments, ~10.8k r
 
 ## Quality & deployment
 
-Run `npm run lint` for syntax checks across the server, `lib/`, client script, seeder and tests, and `npm test` for 70 checks across 11 files, including HTTP/SQLite/Postgres (PGlite) integration, end-to-end admin-superset hosting, tournament, career and SquadLink workflows, and browser/server loading-deadline regressions. The redesign was additionally verified in Chromium across 320–1920px with 99 overflow/accessibility audits, real player/organizer/admin workflows, room-secrecy checks, and zero console errors (details in `docs/DESIGN.md`). For durable Vercel deployment, apply the Postgres migration chain through `202612110004_admin_superset.sql` **before** deploying code; see [Supabase deployment](docs/SUPABASE.md) and [delivery notes](docs/DELIVERY.md).
+Run `npm run lint` for syntax checks across the server, `lib/`, client script, seeder and tests, and `npm test` for 71 checks across 12 files, including HTTP/SQLite/Postgres (PGlite) integration, official in-game poster gallery, end-to-end admin-superset hosting, tournament, career and SquadLink workflows, and browser/server loading-deadline regressions. The redesign was additionally verified in Chromium across 320–1920px with 99 overflow/accessibility audits, real player/organizer/admin workflows, room-secrecy checks, and zero console errors (details in `docs/DESIGN.md`). For durable Vercel deployment, apply the Postgres migration chain through `202612110004_admin_superset.sql` **before** deploying code; see [Supabase deployment](docs/SUPABASE.md) and [delivery notes](docs/DELIVERY.md).
+
+## Official In-Game Event Posters
+
+`/official-events` is an image-only gallery, kept separate from the community tournament hub. When poster artwork is supplied, place it in `public/official-event-posters/` and register its image path and alt text in `OFFICIAL_EVENT_POSTERS` in `server.mjs`; no event database or publishing forms are used.
 
 ## Player Intelligence
 
