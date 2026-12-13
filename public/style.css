@@ -1561,3 +1561,35 @@ body.theme-intelligence{background:#09090a;color:#f5f5f5}body.theme-intelligence
 @media(max-width:900px){.event-match-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.events-pulse-grid{grid-template-columns:1fr}}
 @media(max-width:700px){.event-match-grid{grid-template-columns:1fr}.event-match-card{min-height:145px}.events-pulse-grid{grid-template-columns:1fr}.event-chatter,.event-agents{padding:14px}.event-agent-list{grid-template-columns:repeat(2,minmax(0,1fr))}.events-community-section .section-head{align-items:flex-start;flex-direction:column}}
 @media(max-width:380px){.event-agent-list{grid-template-columns:1fr}.event-post-card>a:not(.person){padding-left:0}}
+
+/* Official in-game events are displayed as supplied poster artwork. */
+.official-event-gallery{margin:34px 0}
+.official-event-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.official-event-poster{margin:0;overflow:hidden;border:1px solid var(--line-bright);border-radius:var(--radius);background:rgba(10,14,27,.96);box-shadow:0 18px 54px rgba(0,0,0,.2)}
+.official-event-poster img{display:block;width:100%;height:auto;object-fit:contain}
+.official-event-poster figcaption{padding:12px 15px;color:var(--muted);font-size:12px}
+.official-event-separation{margin:26px 0;color:var(--muted);font-size:12px}
+.official-event-separation a{color:var(--cyan)}
+@media(max-width:700px){.official-event-grid{grid-template-columns:1fr}}
+
+/* Keep authenticated account actions visible when the full desktop nav no longer fits. */
+@media(max-width:1280px){
+ .header-tools{margin-left:auto}
+ .account{margin-left:0}
+ .js .nav-toggle{display:flex;margin-left:2px}
+ .js .site-nav{position:absolute;top:calc(100% + 9px);left:16px;right:16px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:0;padding:10px;border:1px solid var(--line-bright);border-radius:16px;background:rgba(10,14,27,.98);box-shadow:0 24px 60px rgba(0,0,0,.5);opacity:0;visibility:hidden;transform:translateY(-8px);transition:opacity .2s,transform .2s,visibility .2s}
+ .js .site-header[data-nav] .site-nav{opacity:1;visibility:visible;transform:none}
+ .js .site-nav a{flex-direction:column;gap:6px;padding:12px 8px;font-size:10px}
+ .js .site-nav a .ic{display:block;width:18px;height:18px}
+ .js .site-nav a::after{left:25%;right:25%;bottom:4px}
+ .account,.account-link,.account .inline{visibility:visible;opacity:1}
+ .account .inline .btn-sm{min-height:32px}
+}
+@media(max-width:380px){.account{gap:4px}.account-link{font-size:9px}.account .inline .btn-sm{padding:5px 6px;font-size:9px}.header-tools{margin-left:auto}}
+@media(max-width:1280px){
+ html:not(.js) .site-header{height:auto;position:relative}
+ html:not(.js) .header-inner{height:auto;min-height:var(--header-h);flex-wrap:wrap;padding:9px 0}
+ html:not(.js) .site-nav{order:3;width:100%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;margin:0}
+ html:not(.js) .site-nav a{flex-direction:column;gap:5px;padding:9px 3px;font-size:10px;text-align:center;min-width:0}
+ html:not(.js) .site-nav a .ic{display:block;width:17px;height:17px}
+}
