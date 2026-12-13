@@ -158,3 +158,26 @@ test('stale asynchronous view transitions do not initiate a lookup after navigat
  transitions[0]();transitions[1]();await new Promise(resolve=>setTimeout(resolve,20));
  assert.deepEqual(calls,[]);assert.equal(w.location.pathname,'/players/alpha');
 });
+
+test('organizer tournament wizard validates each step, applies previous settings and keeps keyboard controls usable',async t=>{
+ const errors=[],vc=new VirtualConsole();vc.on('jsdomError',e=>errors.push(e));
+ const markup=`<!doctype html><html><body><main id="content"><form data-tournament-wizard>
+  <div data-wizard-step="0"><label>Title<input name="title" required></label><label>Mode<select name="mode"><option>Solo</option><option>Duo</option><option>Squad</option></select></label><label>Entry<select name="entry_type"><option value="teams">Teams</option><option value="random">Random</option></select></label><button type="button" data-copy-settings='{"mode":"Squad","entry_type":"random","description":"Shared details","rules":"Play fair","private":true}'>Reuse</button><span data-settings-status role="status"></span></div>
+  <div data-wizard-step="1"><label>Description<textarea name="description" required></textarea></label><label>Rules<textarea name="rules" required></textarea><input type="checkbox" name="private" value="yes"></label></div>
+  <div data-wizard-step="2"><label>Start<input name="starts" type="datetime-local" required></label><label>Deadline<input name="deadline" type="datetime-local" required></label></div>
+  <p data-wizard-status aria-live="polite"></p><i data-wizard-progress></i><button type="button" data-wizard-back>Back</button><button type="button" data-wizard-next>Continue</button><button type="submit">Create draft</button>
+ </form></main></body></html>`;
+ const dom=new JSDOM(markup,{url:'https://example.test/organizer',runScripts:'outside-only',pretendToBeVisual:true,virtualConsole:vc});
+ const w=dom.window;w.matchMedia=()=>({matches:false,addEventListener(){},removeEventListener(){}});w.scrollTo=()=>{};w.eval(script);t.after(()=>{w.close();assert.deepEqual(errors,[]);});
+ const form=w.document.querySelector('[data-tournament-wizard]'),steps=[...form.querySelectorAll('[data-wizard-step]')],next=form.querySelector('[data-wizard-next]'),back=form.querySelector('[data-wizard-back]'),submit=form.querySelector('[type=submit]');
+ assert.equal(steps[0].hidden,false);assert.equal(steps[1].hidden,true);assert.equal(next.hidden,false);assert.equal(submit.hidden,true);
+ next.click();assert.equal(steps[0].hidden,false,'required title keeps user on current step');
+ form.querySelector('[data-copy-settings]').click();
+ assert.equal(form.elements.mode.value,'Squad');assert.equal(form.elements.entry_type.value,'random');assert.equal(form.elements.description.value,'Shared details');assert.equal(form.elements.private.checked,true);assert.equal(form.elements.title.value,'','title is never copied');assert.equal(form.elements.starts.value,'','dates are never copied');
+ assert.match(form.querySelector('[data-settings-status]').textContent,/Title and dates are still yours/);
+ form.elements.title.value='Weekend Cup';next.click();assert.equal(steps[1].hidden,false);assert.equal(form.querySelector('[data-wizard-status]').textContent,'Step 2 of 3 · Details');
+ form.elements.description.value='Open community tournament';form.elements.rules.value='Play fair';next.click();assert.equal(steps[2].hidden,false);assert.equal(submit.hidden,false);assert.equal(back.hidden,false);
+ form.elements.starts.value='2027-01-01T18:00';form.elements.deadline.value='2027-01-01T17:00';
+ const event=new w.Event('submit',{bubbles:true,cancelable:true});form.dispatchEvent(event);assert.equal(event.defaultPrevented,false,'complete form can proceed to server-side validation');
+ back.click();assert.equal(steps[1].hidden,false);assert.equal(steps[2].hidden,true);
+});
