@@ -12,7 +12,7 @@ const future=m=>new Date(Date.now()+19800000+m*60000).toISOString().slice(0,16);
 /* Accessibility contracts verified by the Chromium/axe audit. These assertions keep the
    structure that made the audit pass from silently regressing in server-rendered HTML. */
 test('SSR emits the accessibility structure the axe audit depends on',async t=>{
- const {server,db}=createApp(':memory:','',{adminEmail:'owner@example.org',showExamples:false});
+ const {server,db}=createApp(':memory:','',{adminEmail:'owner@example.org'});
  server.listen(0,'127.0.0.1');await once(server,'listening');
  t.after(()=>{server.close();db.close();});
  const origin=`http://127.0.0.1:${server.address().port}`;

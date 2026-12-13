@@ -82,6 +82,13 @@ test('Competitor Toolkit HTTP: search, saves, private boundaries, calendars, car
  const host=user('host','organizer',{org_name:'Toolkit Ops',org_status:'approved'}),host2=user('hosttwo','organizer',{org_name:'Second Ops',org_status:'approved'});
  const alpha=user('alpha','player',{game_role:'IGL'}),bravo=user('bravo','player',{game_role:'Rusher'}),outsider=user('outsider'),admin=user('root','admin');
  const pub=await createCup(host,'Toolkit Public Cup'),priv=await createCup(host,'Shadow Invitation Only',{private:'yes'}),watch=await createCup(host2,'Watch Later Solo');
+ // Example content and its navigation are permanently absent, while real toolkit controls remain.
+ for(const route of ['/','/search','/tournaments',pub.path,'/dashboard']){
+  const body=await html(route,route==='/dashboard'?alpha.cookie:'');
+  assert.doesNotMatch(body,/example-lab|example-trigger|data-example-target|Example Lab|SAMPLE · NOT LIVE DATA/i,route);
+  assert.match(body,/data-search-open|id="search-dialog"/,route);
+ }
+ assert.match(await html('/search'),/data-dialog-search/);
  await status(`${pub.path}/join`,303,{},alpha.cookie);await status(`${pub.path}/join`,303,{},bravo.cookie);await status(`${priv.path}/join`,303,{},alpha.cookie);
  await status('/community',303,{body:'Looking for a scrim partner this weekend.'},alpha.cookie);
  await status('/lft',303,{ff_uid:'12345678',game_role:'IGL'},alpha.cookie);
@@ -156,29 +163,10 @@ test('Competitor Toolkit HTTP: search, saves, private boundaries, calendars, car
  await status('/profile',303,{name:'Alpha',bio:'Calm caller',ff_uid:'123456',game_role:'Support',instagram:'',youtube:''},alpha.cookie);
  assert.equal(db.prepare('SELECT game_role FROM users WHERE id=?').get(alpha.uid).game_role,'Support');
 
- // Every normal/auth/error route family carries clearly marked examples.
- const publicRoutes=['/','/tournaments',pub.path,'/squads',squadPath,'/rankings','/community','/players/alpha','/search','/login','/signup',...['about','toolkit','guidelines','privacy','terms','contact'].map(x=>'/info/'+x)];
- for(const route of publicRoutes){const body=await html(route);assert.match(body,/data-example-lab/,route);assert.match(body,/SAMPLE · NOT LIVE DATA/,route);}
- for(const [route,cookie] of [['/dashboard',alpha.cookie],['/organizer',host.cookie],['/admin',admin.cookie]])assert.match(await html(route,cookie),/data-example-lab/,route);
- assert.match(await text('/missing-toolkit-route',404),/data-example-lab/);
-
  // Saved rows are purged child-first with the event.
  await status(`${watch.path}/status`,303,{status:'Cancelled',reason:'Toolkit cleanup'},host2.cookie);
  await status(`${watch.path}/delete`,303,{confirm:'yes'},host2.cookie);
  assert.equal(db.prepare('SELECT count(*) n FROM saved_tournaments WHERE tid=?').get(watch.tid).n,0);
-});
-
-test('SHOW_EXAMPLES=0 removes all temporary example UI centrally without removing toolkit features',async t=>{
- const old=process.env.SHOW_EXAMPLES;process.env.SHOW_EXAMPLES='0';
- try{
-  const {server,db}=createApp(':memory:','');server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>{server.close();db.close();});
-  const base=`http://127.0.0.1:${server.address().port}`;
-  for(const route of ['/','/search','/missing']){
-   const r=await fetch(base+route),body=await r.text();assert.equal(r.status,route==='/missing'?404:200);
-   assert.doesNotMatch(body,/example-lab|example-trigger|Example Lab|SAMPLE · NOT LIVE DATA/);
-   assert.match(body,/id="search-dialog"/);assert.match(body,/data-search-open/);
-  }
- }finally{if(old===undefined)delete process.env.SHOW_EXAMPLES;else process.env.SHOW_EXAMPLES=old;}
 });
 
 test('SQLite in-place migration adds toolkit tables and SquadLink fields without rebuilding user content',()=>{

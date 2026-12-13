@@ -77,7 +77,7 @@ test('coalesces concurrent requests, caches success and never serves expired dat
 
 test('HTTP endpoint serves page, rejects bad UIDs, caches valid data and throttles', async t => {
  let calls=0;
- const {server,db}=createApp(':memory:', '', {showExamples:false,freeFireFetch:async()=>{calls++;return json(fixture);}});
+ const {server,db}=createApp(':memory:', '', {freeFireFetch:async()=>{calls++;return json(fixture);}});
  server.listen(0,'127.0.0.1'); await once(server,'listening'); t.after(()=>{server.close();db.close();});
  const origin=`http://127.0.0.1:${server.address().port}`;
  const page=await fetch(origin+'/intelligence'); assert.equal(page.status,200); assert.match(await page.text(),/INITIALIZE SCAN/);
@@ -149,7 +149,7 @@ test('image service validates WebP, coalesces, caches, and expires without stale
 test('HTTP image proxy fetches only the stored provider path and uses server-side cache', async t => {
  const uid='2808126484', webp=Uint8Array.from([82,73,70,70,4,0,0,0,87,69,66,80]);
  let profiles=0,images=0;
- const {server,db}=createApp(':memory:', '', {showExamples:false,freeFireFetch:async(url)=>{
+ const {server,db}=createApp(':memory:', '', {freeFireFetch:async(url)=>{
   if(url.pathname==='/player-info'){profiles++;return json(realFixture);}
   images++; assert.equal(url.href, 'https://api2.nftoken.info'+realFixture.mediaInfo.avatarUrl);return new Response(webp);
  }});

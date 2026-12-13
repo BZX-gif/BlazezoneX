@@ -10,7 +10,7 @@ const script=readFileSync(new URL('../public/app.js',import.meta.url),'utf8');
 const fixture=JSON.parse(readFileSync(new URL('./fixtures/freefire-profile.sanitized.json',import.meta.url),'utf8'));
 const password=`${'0'.repeat(32)}:${'0'.repeat(128)}`;
 async function boot(t){
- const {server,db}=createApp(':memory:','',{showExamples:false});
+ const {server,db}=createApp(':memory:','');
  server.listen(0,'127.0.0.1');await once(server,'listening');
  t.after(()=>{server.close();db.close();});
  const origin=`http://127.0.0.1:${server.address().port}`;
