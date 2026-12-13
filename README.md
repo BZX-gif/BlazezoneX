@@ -33,6 +33,8 @@ To review the product with realistic sample content (approved hosts, a pending a
 - A live countdown and lobby-fill snapshot for the next published event, plus current `Ongoing` tournaments and recent completions.
 - Search and Solo / Duo / Squad filters, an open-registration filter, truthful lobby status, and pagination.
 - Save-event and add-to-calendar controls connected to the existing personal dashboard and private calendar feed.
+- A **Match Day Radar** with countdowns for scheduled public matches (never room credentials), alongside current live tournaments and 30-day verified results.
+- A fresh Community Pulse and current free-agent cards so players can find new discussion and teammates without leaving the hub.
 - A 30-day completed-event pulse so repeat visitors can see what changed since their last visit. Drafts and private events are excluded throughout.
 
 No event is invented to fill an empty calendar; the page shows an honest empty state until approved organizers publish one. The Event Hub is linked in primary navigation, on the home page and in the footer.
