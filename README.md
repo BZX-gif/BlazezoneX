@@ -26,6 +26,17 @@ To review the product with realistic sample content (approved hosts, a pending a
 - `shadow@example.demo` / `arjun@example.demo` — joined players
 - `venom@example.demo` — joined Mystic Ghosts player (`demo-cup-4` / `WEEKND` room-access verification)
 
+## Event Hub & regular circuit updates
+
+`/events` is a public, mobile-friendly home for the live community schedule. Its **Winterlands / Before Dawn** hero uses a clean crop of the poster image supplied in the conversation (`public/winterlands-banner.webp`)—the surrounding chat/player UI was removed. Below it, the hub is populated from real public BlazeZoneX records:
+
+- A live countdown and lobby-fill snapshot for the next published event, plus current `Ongoing` tournaments and recent completions.
+- Search and Solo / Duo / Squad filters, an open-registration filter, truthful lobby status, and pagination.
+- Save-event and add-to-calendar controls connected to the existing personal dashboard and private calendar feed.
+- A 30-day completed-event pulse so repeat visitors can see what changed since their last visit. Drafts and private events are excluded throughout.
+
+No event is invented to fill an empty calendar; the page shows an honest empty state until approved organizers publish one. The Event Hub is linked in primary navigation, on the home page and in the footer.
+
 ## Competitor Toolkit & SquadLink recruitment
 
 - **Global search**: `/search` and `Ctrl/Cmd+K` search public non-draft tournaments, squads, players, approved organizers and static help guides. Instant results come from `/api/search`; private events, drafts and unapproved hosts are excluded. SQL matching is literal and case-insensitive on both SQLite and Postgres (`%` and `_` are not wildcards).

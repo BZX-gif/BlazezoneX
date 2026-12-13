@@ -83,6 +83,9 @@ test('Competitor Toolkit HTTP: search, saves, private boundaries, calendars, car
  const alpha=user('alpha','player',{game_role:'IGL'}),bravo=user('bravo','player',{game_role:'Rusher'}),outsider=user('outsider'),admin=user('root','admin');
  const pub=await createCup(host,'Toolkit Public Cup'),priv=await createCup(host,'Shadow Invitation Only',{private:'yes'}),watch=await createCup(host2,'Watch Later Solo');
  await status(`${pub.path}/join`,303,{},alpha.cookie);await status(`${pub.path}/join`,303,{},bravo.cookie);await status(`${priv.path}/join`,303,{},alpha.cookie);
+ const eventHub=await html('/events',alpha.cookie);assert.match(eventHub,/Toolkit Public Cup/);assert.match(eventHub,/Watch Later Solo/);assert.doesNotMatch(eventHub,/Shadow Invitation Only/);assert.match(eventHub,/data-cd=/);
+ assert.match(await html('/events?q=Shadow%20Invitation%20Only'),/No events match those filters/);
+ const duoHub=await html('/events?mode=Duo');assert.match(duoHub,/option value="Duo" selected/);assert.match(duoHub,/0 matching future events/);assert.doesNotMatch(duoHub,/Toolkit Public Cup/);
 
  // Public discovery never reveals drafts/private events; filters keep their selected values.
  const publicSearch=JSON.parse(await text('/api/search?q=Shadow%20Invitation'));assert.equal(Object.values(publicSearch.groups).flat().length,0);
@@ -97,6 +100,7 @@ test('Competitor Toolkit HTTP: search, saves, private boundaries, calendars, car
  const unsafeReturn=await status(`${watch.path}/save`,303,{next:'//evil.example'},alpha.cookie);assert.equal(unsafeReturn.headers.get('location'),watch.path);
  assert.match(await html(watch.path,alpha.cookie),/aria-pressed="true"/);
  assert.match(await html('/dashboard',alpha.cookie),/Saved tournaments[\s\S]*Watch Later Solo/);
+ assert.match(await html('/events',alpha.cookie),/Watch Later Solo[\s\S]*aria-pressed="true"/);
  assert.match(await html(`/tournaments?shortlist=1`,alpha.cookie),/Watch Later Solo/);assert.doesNotMatch(await html(`/tournaments?shortlist=1`,alpha.cookie),/Toolkit Public Cup/);
  await status(`${watch.path}/save`,303,{next:watch.path},alpha.cookie);assert.match(await html(watch.path,alpha.cookie),/aria-pressed="false"/);
  await status(`${watch.path}/save`,303,{next:watch.path},alpha.cookie);
