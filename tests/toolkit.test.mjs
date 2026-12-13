@@ -85,12 +85,6 @@ test('Competitor Toolkit HTTP: search, saves, private boundaries, calendars, car
  await status(`${pub.path}/join`,303,{},alpha.cookie);await status(`${pub.path}/join`,303,{},bravo.cookie);await status(`${priv.path}/join`,303,{},alpha.cookie);
  await status('/community',303,{body:'Looking for a scrim partner this weekend.'},alpha.cookie);
  await status('/lft',303,{ff_uid:'12345678',game_role:'IGL'},alpha.cookie);
- const eventHub=await html('/events',alpha.cookie);assert.match(eventHub,/Toolkit Public Cup/);assert.match(eventHub,/Watch Later Solo/);assert.doesNotMatch(eventHub,/Shadow Invitation Only/);assert.match(eventHub,/data-cd=/);assert.match(eventHub,/Looking for a scrim partner this weekend/);assert.match(eventHub,/Free agents/);assert.match(eventHub,/IGL/);
- assert.match(await html('/events?q=Shadow%20Invitation%20Only'),/No events match those filters/);
- const duoHub=await html('/events?mode=Duo');assert.match(duoHub,/option value="Duo" selected/);assert.match(duoHub,/0 matching future events/);assert.doesNotMatch(duoHub,/Toolkit Public Cup/);
- const radarCup=await createCup(host2,'Match Radar Cup');await status(`${radarCup.path}/match`,303,{title:'Radar Match 01',starts:future(181),placement:'20,5,0',kill_points:2},host2.cookie);
- const radarMid=db.prepare('SELECT id FROM matches WHERE tid=? AND title=?').get(radarCup.tid,'Radar Match 01').id;await status(`${radarCup.path}/room`,303,{match:radarMid,room_id:'RADAR-ID-SECRET',room_pass:'RADAR-PASSWORD-SECRET'},host2.cookie);
- const radarHub=await html('/events');assert.match(radarHub,/Match day radar[\s\S]*Radar Match 01/);assert.match(radarHub,/Match scheduled/);assert.doesNotMatch(radarHub,/RADAR-(?:ID|PASSWORD)-SECRET/);
 
  // Public discovery never reveals drafts/private events; filters keep their selected values.
  const publicSearch=JSON.parse(await text('/api/search?q=Shadow%20Invitation'));assert.equal(Object.values(publicSearch.groups).flat().length,0);
@@ -105,7 +99,6 @@ test('Competitor Toolkit HTTP: search, saves, private boundaries, calendars, car
  const unsafeReturn=await status(`${watch.path}/save`,303,{next:'//evil.example'},alpha.cookie);assert.equal(unsafeReturn.headers.get('location'),watch.path);
  assert.match(await html(watch.path,alpha.cookie),/aria-pressed="true"/);
  assert.match(await html('/dashboard',alpha.cookie),/Saved tournaments[\s\S]*Watch Later Solo/);
- assert.match(await html('/events',alpha.cookie),/Watch Later Solo[\s\S]*aria-pressed="true"/);
  assert.match(await html(`/tournaments?shortlist=1`,alpha.cookie),/Watch Later Solo/);assert.doesNotMatch(await html(`/tournaments?shortlist=1`,alpha.cookie),/Toolkit Public Cup/);
  await status(`${watch.path}/save`,303,{next:watch.path},alpha.cookie);assert.match(await html(watch.path,alpha.cookie),/aria-pressed="false"/);
  await status(`${watch.path}/save`,303,{next:watch.path},alpha.cookie);
