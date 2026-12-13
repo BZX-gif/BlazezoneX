@@ -183,6 +183,7 @@
       if (searchDialog && searchDialog.open) searchDialog.close();
       syncRoleFields(main);
       syncFormatPickers(main);
+      initializeTournamentWizards(main);
       initializeIntelligence(main);
       var live = document.querySelectorAll('.site-nav a[href]');
       var next = {};
@@ -407,6 +408,73 @@
     if (e.target && e.target.closest && e.target.closest('[data-format-picker]')) syncFormatPickers(e.target.form || document);
   });
 
+  /* ----- Guided tournament setup (progressive enhancement; plain form still submits) ----- */
+  function initializeTournamentWizards(scope) {
+    [].forEach.call((scope || document).querySelectorAll('[data-tournament-wizard]'), function (form) {
+      if (form.getAttribute('data-wizard-ready')) return;
+      var steps = [].slice.call(form.querySelectorAll('[data-wizard-step]'));
+      var back = form.querySelector('[data-wizard-back]'), next = form.querySelector('[data-wizard-next]');
+      var submit = form.querySelector('button[type="submit"]'), status = form.querySelector('[data-wizard-status]');
+      var progress = form.querySelector('[data-wizard-progress]'), current = 0;
+      if (steps.length < 2 || !back || !next || !submit) return;
+      form.setAttribute('data-wizard-ready', 'true');
+      form.noValidate = true;
+      var labels = ['Basics', 'Details', 'Schedule'];
+      function render(index, focus) {
+        current = Math.max(0, Math.min(index, steps.length - 1));
+        steps.forEach(function (step, i) { step.hidden = i !== current; });
+        back.hidden = current === 0;
+        next.hidden = current === steps.length - 1;
+        submit.hidden = current !== steps.length - 1;
+        if (status) status.textContent = 'Step ' + (current + 1) + ' of ' + steps.length + ' · ' + (labels[current] || 'Review');
+        if (progress) progress.style.width = Math.round(((current + 1) / steps.length) * 100) + '%';
+        if (focus) {
+          var target = steps[current].querySelector('input:not([type="checkbox"]),select,textarea,button');
+          if (target) target.focus();
+        }
+      }
+      function validate(index) {
+        var controls = steps[index].querySelectorAll('input,select,textarea');
+        for (var i = 0; i < controls.length; i++) {
+          if (!controls[i].disabled && !controls[i].checkValidity()) {
+            controls[i].reportValidity();
+            return false;
+          }
+        }
+        return true;
+      }
+      next.addEventListener('click', function () { if (validate(current)) render(current + 1, true); });
+      back.addEventListener('click', function () { render(current - 1, true); });
+      form.addEventListener('submit', function (event) {
+        for (var i = 0; i < steps.length; i++) {
+          render(i, false);
+          if (!validate(i)) { event.preventDefault(); var first = steps[i].querySelector(':invalid'); if (first) first.focus(); return; }
+        }
+        render(steps.length - 1, false);
+      });
+      render(0, false);
+    });
+  }
+  document.addEventListener('click', function (e) {
+    var button = e.target.closest && e.target.closest('[data-copy-settings]');
+    if (!button) return;
+    var form = button.closest('form[data-tournament-wizard]');
+    if (!form) return;
+    try {
+      var values = JSON.parse(button.getAttribute('data-copy-settings') || '{}');
+      Object.keys(values).forEach(function (name) {
+        var field = form.elements.namedItem(name);
+        if (!field) return;
+        if (field.type === 'checkbox') field.checked = !!values[name];
+        else field.value = values[name] == null ? '' : String(values[name]);
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+        field.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      var status = form.querySelector('[data-settings-status]');
+      if (status) status.textContent = 'Previous format, description and rules applied. Title and dates are still yours to set.';
+    } catch (err) {}
+  });
+
   if (main && window.fetch && window.DOMParser) {
     document.addEventListener('click', function (e) {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -451,6 +519,7 @@
   }
 
   syncFormatPickers(document);
+  initializeTournamentWizards(document);
 
   /* ----- Tap-to-copy (tournament & room codes) ----- */
   document.addEventListener('click', function (e) {

@@ -66,8 +66,25 @@ test('SSR emits the accessibility structure the axe audit depends on',async t=>{
  const codePage=await html('/tournaments/'+tid,organiser.cookie);
  assert.match(codePage,/aria-label="Copy tournament code A11Y01"/);
 
+ // Organizer setup is progressive-enhancement friendly and provides an accessible guided wizard.
+ const workspace=await html('/organizer',organiser.cookie);
+ assert.match(workspace,/data-tournament-wizard/);
+ assert.doesNotMatch(workspace,/data-tournament-wizard novalidate/,'browser-native validation remains available without JavaScript');
+ assert.equal((workspace.match(/data-wizard-step="[0-2]"/g)||[]).length,3);
+ assert.match(workspace,/data-wizard-status aria-live="polite"/);
+ assert.match(workspace,/Reuse settings from your last tournament/);
+ assert.match(workspace,/From draft to final score/);
+ assert.match(workspace,/हिंदी में सहायता/);
+ assert.match(workspace,/type="datetime-local"/);
  // Signed-in visitors get the save toggle; its name must contain the visible "Save event".
  const fan=directUser('fan');
+ const dashboard=await html('/dashboard',fan.cookie);
+ assert.match(dashboard,/Quick start/);
+ assert.match(dashboard,/What needs your attention/);
+ assert.match(dashboard,/Calendar reminders/);
+ assert.match(dashboard,/does not send email or push notifications/);
+ assert.match(dashboard,/हिंदी में त्वरित शुरुआत/);
+ assert.match(dashboard,/href="\/info\/contact"[^>]*>[^<]*Report an issue/);
  const saveButton=await html('/tournaments/'+tid,fan.cookie);
  assert.match(saveButton,/aria-pressed="false" aria-label="Save event[^"]*"/,'save toggle names its visible text');
  assert.match(saveButton,/<span>Save event<\/span>/);
