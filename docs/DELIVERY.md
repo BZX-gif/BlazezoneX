@@ -176,3 +176,9 @@ Space/cleanup request: the admin console gained a **Manage tournaments** console
 Additive indexes (`schema.sql` + `supabase/migrations/202612190001_admin_cleanup_indexes.sql`): `tournaments(private,status,starts)`, `tournaments(created DESC)`, the partial `tournaments(id) WHERE status='Completed' AND private=0` used by every ranking board, and `matches(tid,starts)`.
 
 Regression coverage: `tests/admin-tournament-cleanup.test.mjs` builds a full tournament tree (teams, rosters, two scored matches with room credentials, a saved event and a moderation report) and asserts the console listing, filters, role guards, confirmation guard, 404 on repeat, complete cascade and audit entry; `tests/loading-resilience.test.mjs` adds the retry, retry-panel-without-hidden-reload and current-section-tap cases. `npm run lint` and `npm test` pass: **75 checks across 12 files, 0 failures**.
+
+## Squad membership gating (2026-12-19)
+
+Follow-up: the create-squad panel was only hidden for players who *owned* a squad, so a player who had joined someone else's roster still saw the create form (and could submit it, ending up on two rosters). `/squads` now loads every squad the viewer belongs to (owned or active member) in the same parallel read, renders a **Your squad** panel listing each one with its member count and a Manage/Open action, and shows the create form **only** when the viewer is in no squad. The server enforces the same rule: `POST /squads` returns `409` with *"You are already on a squad roster. Leave that squad before creating your own."* Pending requests and invitations do not count, so a player waiting on a tryout can still captain their own squad. Leaving a roster brings the form straight back.
+
+Coverage: `tests/app.test.mjs` asserts the hidden form, the member panel copy, the `409` guard and the form's return after leaving. `npm run lint` and `npm test` pass: **75 checks across 12 files, 0 failures**.
