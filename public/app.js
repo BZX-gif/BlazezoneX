@@ -226,29 +226,45 @@
     panel.className = 'panel alert-card';
     var heading = document.createElement('h1'); heading.textContent = 'This page could not be loaded.';
     var copy = document.createElement('p'); copy.className = 'lede';
-    copy.textContent = 'The request did not finish. Check your connection and try again.';
+    copy.textContent = 'The request did not finish after two attempts. Check your connection and try again.';
     var retry = document.createElement('a'); retry.className = 'button secondary'; retry.href = key; retry.textContent = 'Try again';
     panel.appendChild(heading); panel.appendChild(copy); panel.appendChild(retry);
     main.innerHTML = ''; main.appendChild(panel);
   }
 
-  function navigate(key, push) {
+  /* A slow route must look alive, not broken: after a few seconds the skeleton
+     gains an explanation and a manual retry link instead of spinning silently. */
+  function slowHint() {
+    if (!main || main.querySelector('.skel-note')) return;
+    var note = document.createElement('p');
+    note.className = 'skel-note';
+    note.setAttribute('role', 'status');
+    note.textContent = 'Still loading — the arena server can take a moment to wake up.';
+    main.appendChild(note);
+  }
+
+  function navigate(key, push, attempt) {
     var token = ++navToken;
+    var tries = attempt || 0;
     var fetchKey = key.split('#')[0];
     var wait = setTimeout(skeleton, 130);
+    var hint = setTimeout(slowHint, 4000);
+    // One clean retry absorbs a cold start, a recycled connection or a stalled
+    // first attempt. Only a second consecutive failure shows the retry panel,
+    // and the browser is never force-reloaded behind the user's back.
     var entry = cachedPage(fetchKey) || fetchPage(fetchKey);
     entry.then(function (page) {
-      clearTimeout(wait);
+      clearTimeout(wait); clearTimeout(hint);
       if (token !== navToken) return;
       if (page.redirected) { location.href = page.finalUrl; return; }
       if (push) history.pushState({}, '', key);
       swapPage(page.html, key, token);
     }).catch(function () {
-      clearTimeout(wait);
+      clearTimeout(wait); clearTimeout(hint);
       // A stale failure must never redirect away from a newer navigation.
       if (token !== navToken) return;
+      if (tries === 0) { navigate(key, push, 1); return; }
       navigationError(key, token);
-      location.href = key;
     });
   }
 
@@ -480,7 +496,21 @@
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       var a = e.target.closest ? e.target.closest('a[href]') : null;
       var key = isDocLink(a);
-      if (!key) return;
+      if (!key) {
+        // Re-tapping the section you are already in must not trigger a slow full
+        // reload that looks identical to the current page.
+        if (a && a.closest && a.closest('.site-nav')) {
+          var here;
+          try { here = new URL(a.href, location.href); } catch (err) { here = null; }
+          if (here && here.origin === location.origin && here.pathname === location.pathname && here.search === location.search) {
+            e.preventDefault();
+            if (header) header.removeAttribute('data-nav');
+            window.scrollTo(0, 0);
+            if (main) main.focus({ preventScroll: true });
+          }
+        }
+        return;
+      }
       e.preventDefault();
       if (header) header.removeAttribute('data-nav');
       navigate(key, true);
@@ -509,6 +539,43 @@
         if (key) prefetch(key);
       });
     }
+    // Touch and pen users get no hover intent, so the request starts on press —
+    // before the click resolves — instead of after the tap.
+    if (!saveData) {
+      document.addEventListener('pointerdown', function (e) {
+        if (e.button !== undefined && e.button !== 0) return;
+        var a = e.target.closest ? e.target.closest('a[href]') : null;
+        if (!a || a.hasAttribute('data-no-prefetch')) return;
+        var key = isDocLink(a);
+        if (key) prefetch(key);
+      }, { passive: true });
+    }
+    // Warm the primary navigation while the browser is idle so the very common
+    // "click Tournaments / Rankings" step renders from cache. One request at a
+    // time, capped, and skipped for data-saver, slow connections and reduced data.
+    (function warmPrimaryNavigation() {
+      var navRoot = document.querySelector('.site-nav');
+      var reducedData = window.matchMedia && window.matchMedia('(prefers-reduced-data: reduce)').matches;
+      if (!navRoot || saveData || reducedData || !window.requestIdleCallback || !window.fetch) return;
+      var links = [].slice.call(navRoot.querySelectorAll('a[href]'));
+      var index = 0, warmed = 0;
+      var schedule = function () {
+        if (index < links.length && warmed < 3) window.requestIdleCallback(step, { timeout: 2500 });
+      };
+      var step = function () {
+        if (index >= links.length || warmed >= 3) return;
+        var key = isDocLink(links[index++]);
+        if (!key) { schedule(); return; }
+        var fetchKey = key.split('#')[0];
+        if (cachedPage(fetchKey)) { schedule(); return; }
+        warmed++;
+        if (navCache.size >= NAV_MAX) navCache.delete(navCache.keys().next().value);
+        fetchPage(fetchKey).then(schedule, function () { /* a failed warm is simply skipped */ });
+      };
+      var start = function () { if (index < links.length) window.requestIdleCallback(step, { timeout: 2500 }); };
+      if (document.readyState === 'complete') start();
+      else window.addEventListener('load', start, { once: true });
+    })();
     document.addEventListener('submit', function () { navCache.clear(); });
     document.addEventListener('visibilitychange', function () { if (document.hidden) navCache.clear(); });
     window.addEventListener('popstate', function () {

@@ -63,6 +63,7 @@ const icons={
  bookmark:'<path d="M6 3h12v18l-6-4-6 4V3Z"/>',
  bookmarkFilled:'<path d="M6 3h12v18l-6-4-6 4V3Z" fill="currentColor"/>',
  download:'<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
+ trash:'<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/>',
  share:'<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.5 6.8-4M8.6 13.5l6.8 4"/>',
  close:'<path d="m6 6 12 12M18 6 6 18"/>',
  compare:'<path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/>'
@@ -516,11 +517,27 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
       await audit(u,`${decision==='approved'?'approve':'reject'} organizer ${r.org_name}`,r.uid);
      });return go('/admin?saved=1#organizer-requests');
     }
+    if(page==='admin'&&key==='tournaments'&&sub==='delete'){
+     if(u.role!=='admin')fail('Only platform admins can delete tournaments.',403);
+     if(f.get('confirm')!=='yes')fail('Confirm deletion to permanently delete this tournament.');
+     const tid=(f.get('id')||'').trim();
+     if(!tid||tid.length>64)fail('Choose the tournament you want to delete.');
+     const dbTx={get,all,run};
+     await atomic(async()=>{
+      const target=await get('SELECT id,title,status FROM tournaments WHERE id=?',tid);
+      if(!target)fail('Tournament not found.',404);
+      await purgeTournament(dbTx,tid);
+      await audit(u,'admin delete tournament',tid);
+     });
+     reclaimSqliteSpace(db);
+     const back=Math.min(500,Math.max(1,parseInt(f.get('tp'),10)||1));
+     return go(`/admin?deleted=1&tp=${back}#managed-tournaments`);
+    }
     if(page==='admin'&&key){if(!['admin','moderator'].includes(u.role))fail('Access denied.',403);await atomic(async()=>{const r=await get('SELECT * FROM reports WHERE id=? AND resolved=0',key);if(!r)fail('Report not found.',404);if(f.get('hide')==='yes'&&r.target.startsWith('post:'))await run('UPDATE posts SET hidden=1 WHERE id=?',r.target.slice(5));await run('UPDATE reports SET resolved=1 WHERE id=?',key);await audit(u,'resolve report',key);});return go('/admin?saved=1');}
     fail('Not found.',404);
    }
    if(req.method!=='GET')fail('Method not allowed.',405);
-   const deletedMsg=page==='squads'&&!key?'Squad and all related reports permanently deleted. You can create a new squad whenever you are ready.':page==='organizer'?'Tournament permanently deleted along with all matches, room credentials, teams, registrations, scores and reports.':'';
+   const deletedMsg=page==='squads'&&!key?'Squad and all related reports permanently deleted. You can create a new squad whenever you are ready.':page==='organizer'?'Tournament permanently deleted along with all matches, room credentials, teams, registrations, scores and reports.':page==='admin'&&url.searchParams.has('deleted')?'Tournament permanently deleted — every match, room credential, team, registration, score row and linked report was removed and the space released.':'';
    const actionMsg=url.searchParams.has('joined')?'You have joined this squad — you are on the roster now, and your free-agent listing has been closed.':url.searchParams.has('requested')?'Join request sent. The captain will review it — track it under My join requests on your dashboard.':url.searchParams.has('approved')?'Player approved — they are on the roster now.':url.searchParams.has('left')?'You have left this squad.':url.searchParams.has('withdrawn')?'Your request has been withdrawn.':'';
    const notice=deletedMsg&&url.searchParams.has('deleted')?`<p class="notice" role="status">${ic('check')}<span>${deletedMsg}</span></p>`:actionMsg?`<p class="notice" role="status">${ic('check')}<span>${actionMsg}</span></p>`:url.searchParams.has('saved')?`<p class="notice" role="status">${ic('check')}<span>Changes saved successfully.</span></p>`:'';
    const show=s=>html(notice+s);
@@ -775,7 +792,7 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
     const workspaceCta=page!=='organizer'&&orgAccount&&(approvedOrg||!hasPlayerAccess(u))?`<a class="button secondary" href="/organizer">${approvedOrg?'Organizer workspace':'Organizer access'}</a>`:'';
     const squadCta=hasPlayerAccess(u)?`<a class="button secondary" href="/squads">${ic('users')}SquadLink &amp; recruitment</a>`:'';
     const dashboardCta=page==='admin'?`<a class="button secondary" href="/dashboard">${ic('user')}Player dashboard</a>`:'';
-    const dashActions=`<div class="dash-actions">${dashboardCta}<a class="button secondary" href="/calendar.ics" download>${ic('calendar')}My calendar (.ics)</a><a class="button secondary" href="/players/${esc(u.handle)}">View public profile</a><a class="button secondary" href="/info/contact">Report an issue</a><a class="button" href="/tournaments">Find tournaments</a>${hostCta}${workspaceCta}${squadCta}${page!=='admin'&&hasStaffAccess(u)?`<a class="button secondary" href="/admin">${u.role==='admin'?'Admin console':'Staff console'}</a>`:''}</div>`;
+    const dashActions=`<div class="dash-actions">${dashboardCta}${page==='admin'&&u.role==='admin'?`<a class="button secondary" href="#managed-tournaments">${ic('trash')}Manage tournaments</a>`:''}<a class="button secondary" href="/calendar.ics" download>${ic('calendar')}My calendar (.ics)</a><a class="button secondary" href="/players/${esc(u.handle)}">View public profile</a><a class="button secondary" href="/info/contact">Report an issue</a><a class="button" href="/tournaments">Find tournaments</a>${hostCta}${workspaceCta}${squadCta}${page!=='admin'&&hasStaffAccess(u)?`<a class="button secondary" href="/admin">${u.role==='admin'?'Admin console':'Staff console'}</a>`:''}</div>`;
     const nextStepList=[];
     if(orgAccount&&!approvedOrg)nextStepList.push([u.org_status==='pending'?'Organizer request under review':'Complete organizer setup',u.org_status==='pending'?'Your hosting request is awaiting an admin decision. Open the organizer workspace to check its status.':'Finish your permanent organizer profile and send an access request to the platform admin.','/organizer',u.org_status==='pending'?'Check request status':'Open organizer setup','आयोजक अनुरोध की स्थिति आयोजक कार्यक्षेत्र में देखें।']);
     if(hasPlayerAccess(u)){
@@ -789,7 +806,7 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
      if(!['admin','moderator'].includes(u.role))fail('Access denied.',403);
      const isAdmin=u.role==='admin';
      const rows=await all('SELECT * FROM reports WHERE resolved=0 ORDER BY id LIMIT 20 OFFSET ?',offset*20);
-     let stats='',orgQueue='';
+     let stats='',orgQueue='',tournamentAdmin='';
      if(isAdmin){
       const [pending,approvedList,decided,pendingCount,activeCups]=await Promise.all([
        all("SELECT r.*,u.name,u.handle,u.ff_uid,u.youtube,u.instagram FROM organizer_requests r JOIN users u ON u.id=r.uid WHERE r.status='pending' ORDER BY r.created LIMIT 30"),
@@ -801,9 +818,34 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
       const counts=await Promise.all(['users','tournaments','registrations'].map(async t=>({label:t,value:Number((await get(`SELECT count(*) n FROM ${t}`)).n)||0})));
       stats=`<div class="stats">${counts.map(x=>`<div class="stat"><b>${x.value}</b><span>${x.label}</span></div>`).join('')}<div class="stat"><b>${Number(activeCups.n)||0}</b><span>Active tournaments</span></div><div class="stat"><b>${Number(pendingCount.n)||0}</b><span>Organizer requests</span></div></div>`;
       orgQueue=orgViews.adminQueue({pending,approved:approvedList,decided,currentUserId:u.id});
+
+      // Tournament cleanup console: admins can permanently delete unwanted events
+      // (tests, duplicates, spam) and reclaim every dependent row in one transaction.
+      const managedFilter=['all','active','completed','drafts'].includes(url.searchParams.get('t'))?url.searchParams.get('t'):'all';
+      const managedQuery=cleanQuery(url.searchParams.get('tq'));
+      const managedPage=Math.min(500,Math.max(1,parseInt(url.searchParams.get('tp'),10)||1));
+      const managedWhere=[],managedArgs=[];
+      if(managedFilter==='active')managedWhere.push("t.status IN ('Published','Registration Closed','Ongoing')");
+      else if(managedFilter==='completed')managedWhere.push("t.status IN ('Completed','Cancelled')");
+      else if(managedFilter==='drafts')managedWhere.push("t.status='Draft'");
+      if(managedQuery){
+       managedWhere.push("(instr(lower(t.title),lower(?))>0 OR instr(lower(u.name),lower(?))>0 OR instr(lower(coalesce(u.org_name,'')),lower(?))>0)");
+       managedArgs.push(managedQuery,managedQuery,managedQuery);
+      }
+      const managedSql=managedWhere.length?` WHERE ${managedWhere.join(' AND ')}`:'';
+      const [managedRows,managedTotal]=await Promise.all([
+       all(`SELECT t.id,t.title,t.status,t.mode,t.starts,t.private,u.name organizer,u.org_name,u.handle,(SELECT count(*) FROM registrations r WHERE r.tid=t.id) registered,(SELECT count(*) FROM matches m WHERE m.tid=t.id) matches,(SELECT count(*) FROM results r JOIN matches m ON m.id=r.mid WHERE m.tid=t.id) scores FROM tournaments t JOIN users u ON u.id=t.owner${managedSql} ORDER BY t.created DESC,t.id LIMIT 20 OFFSET ?`,...managedArgs,(managedPage-1)*20),
+       get(`SELECT count(*) n FROM tournaments t JOIN users u ON u.id=t.owner${managedSql}`,...managedArgs)
+      ]);
+      const managedCount=Number(managedTotal?.n)||0;
+      const managedLink=pageNo=>{const q=new URLSearchParams();if(managedFilter!=='all')q.set('t',managedFilter);if(managedQuery)q.set('tq',managedQuery);if(pageNo>1)q.set('tp',pageNo);const qs=q.toString();return `/admin${qs?'?'+esc(qs):''}#managed-tournaments`;};
+      const managedPager=`<nav class="pager" aria-label="Tournament cleanup pagination">${managedPage>1?`<a href="${managedLink(managedPage-1)}">${ic('chevronLeft')}Previous</a>`:''}${managedRows.length===20?`<a href="${managedLink(managedPage+1)}">Next${ic('chevronRight')}</a>`:''}</nav>`;
+      tournamentAdmin=`<section id="managed-tournaments" class="admin-manage"><div class="section-head"><div><p class="eyebrow">Admin / cleanup</p><h2>Manage tournaments</h2><p>Permanently delete unwanted events. Every match, room credential, named team, registration, score row and linked report is removed in one transaction and the database space is released — so this is the safe way to clean up test or duplicate lobbies.</p></div><span class="chip">${managedCount} ${managedCount===1?'event':'events'}</span></div>
+       <form class="panel filters admin-manage-filters" method="get" action="/admin"><label class="field"><span>Search tournaments</span><input name="tq" type="search" maxlength="60" value="${esc(managedQuery)}" placeholder="Title, host or organizer"></label><label class="field"><span>Status</span><select name="t">${[['all','All statuses'],['active','Live &amp; upcoming'],['completed','Completed &amp; cancelled'],['drafts','Drafts only']].map(([value,label])=>`<option value="${value}"${managedFilter===value?' selected':''}>${label}</option>`).join('')}</select></label><button class="btn secondary">Filter tournaments</button></form>
+       ${managedRows.length?`<div class="table-wrap"><table class="data admin-manage-table"><caption class="sr-only">Tournaments available for permanent deletion</caption><thead><tr><th scope="col">Tournament</th><th scope="col">Host</th><th scope="col">Status</th><th scope="col">Starts</th><th scope="col" class="num">Stored data</th><th scope="col">Delete</th></tr></thead><tbody>${managedRows.map(t=>`<tr><td><b>${t.status==='Draft'?esc(t.title):`<a class="manage-title" href="/tournaments/${esc(t.id)}">${esc(t.title)}</a>`}</b><small class="table-handle">${esc(t.mode)}${Number(t.private)===1?' · Private':''}</small></td><td>${esc(orgDisplay(t))}<small class="table-handle">@${esc(t.handle)}</small></td><td><span class="badge ${statusClass(t.status)}">${esc(t.status)}</span></td><td>${date(t.starts)}</td><td class="num mono-cell">${Number(t.registered)||0} entries · ${Number(t.matches)||0} matches · ${Number(t.scores)||0} scores</td><td><form class="manage-delete" method="post" action="/admin/tournaments/delete"><input type="hidden" name="id" value="${esc(t.id)}"><input type="hidden" name="tp" value="${managedPage}"><label class="check"><input type="checkbox" name="confirm" value="yes" required aria-label="Confirm permanently deleting ${esc(t.title)}"> Confirm</label><button class="btn-sm danger">${ic('trash')}Delete</button></form></td></tr>`).join('')}</tbody></table></div><p class="admin-manage-note">${ic('alert')}<span>Deletion cannot be undone. Cancel an event first if you only want to stop it accepting entries.</span></p>${managedPager}`:empty(managedQuery||managedFilter!=='all'?'No tournaments match':'No tournaments yet',managedQuery||managedFilter!=='all'?'Try a different search or status filter.':'Published tournaments will appear here for review.','trophy')}</section>`;
      }
      return show(`<section class="dash-hero admin-dash"><span class="dash-watermark" aria-hidden="true">CTRL</span><div class="dash-id">${avatar}<div><p class="eyebrow">Protected / ${isAdmin?'platform admin':'staff'}</p><h1>${isAdmin?'Admin console':'Moderation'}</h1><p class="card-meta">${esc(u.name)} ${roleChip} <span>${isAdmin?'Compete, recruit, host, approve organizers and review reports.':'Review reports and record your actions. Organizer approvals are admin-only.'}</span></p></div></div></section>
-      ${dashActions}${stats}${orgQueue}
+      ${dashActions}${stats}${orgQueue}${tournamentAdmin}
       <section><div class="section-head"><div><p class="eyebrow">Moderation</p><h2>Open reports</h2></div></div>${rows.length?`<div class="stack">${rows.map(r=>`<article class="card"><div class="card-top"><span class="chip">${esc(r.target)}</span><span class="badge danger">Open report</span></div><p class="prose">${esc(r.body)}</p>${form('/admin/'+r.id,r.target.startsWith('post:')?'<label class="check"><input type="checkbox" name="hide" value="yes"> Hide post</label>':'','Resolve report','inline primary')}</article>`).join('')}</div>`:empty('No open reports','New reports will appear here.','flag')}${pager(20,rows)}</section>
       ${isAdmin?`<section><div class="section-head"><div><p class="eyebrow">Audit log</p><h2>Recent activity</h2></div></div><div class="table-wrap"><table class="data"><thead><tr><th scope="col">Action</th><th scope="col">Target</th><th scope="col">When</th></tr></thead><tbody>${(await all('SELECT * FROM audit ORDER BY created DESC LIMIT 30')).map(a=>`<tr><td>${esc(a.action)}</td><td class="num mono-cell">${esc(a.target)}</td><td class="num">${date(a.created)}</td></tr>`).join('')||'<tr><td colspan="3">No recorded actions.</td></tr>'}</tbody></table></div></section>`:''}`);
     }
