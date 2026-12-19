@@ -227,6 +227,7 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
  const lookupPlayer=createFreeFireService({fetchImpl:freeFireFetch});
  const lookupPlayerImage=createFreeFireImageService({fetchImpl:freeFireFetch});
  const intelligenceRates=new Map();
+ const INTELLIGENCE_MAINTENANCE=true; // Set to false to restore Player Intelligence.
  // Short-lived, per-instance cache for PUBLIC anonymous HTML only. Requests
  // carrying a session cookie always bypass it, so personalized pages and
  // joined-only room credentials can never be served from this cache.
@@ -277,6 +278,7 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
    }
    if(path==='/api/player-intelligence'||path==='/api/player-intelligence-image'){
     const sendJson=(status,body)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(body));};
+    if(INTELLIGENCE_MAINTENANCE)return sendJson(503,{error:'Player Intelligence is under maintenance. Please check back soon.'});
     if(req.method!=='GET')return sendJson(405,{error:'Method not allowed.'});
     // Socket address is deliberately used instead of client-controlled forwarding headers.
     // On a proxy this may group visitors; it is an instance-local safeguard, not an edge WAF.
@@ -661,6 +663,7 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
    <section class="callout">${picture('tournaments',{className:'callout-media',sizes:'(max-width: 1280px) 100vw, 1240px',position:'center'})}<div class="callout-grid" aria-hidden="true"></div><div class="callout-copy"><p class="eyebrow">The arena is open</p><h2>THE LOBBY IS WAITING.<br><em>MAKE IT YOURS.</em></h2><p>${u?'Your next match is closer than you think. Jump back in and make this game count.':'No entry fee. No gatekeepers. Just you, your squad and a shot at the top.'}</p><div class="actions"><a class="button" href="${u?'/dashboard':'/signup'}">${u?'Open dashboard':'Claim your free account'}${ic('arrow')}</a><a class="button ghost" href="/tournaments">Browse tournaments</a></div></div><span class="callout-stamp" aria-hidden="true">FREE TO PLAY<br>BUILT TO WIN</span></section>`);
    }
    if(page==='intelligence'&&!key){
+    if(INTELLIGENCE_MAINTENANCE)return show(`<div class="intel-page"><div class="intel-topline"><span>PAPER / PLAYER INTELLIGENCE</span><span>INDIA SERVER · UID LOOKUP</span></div><section class="intel-intro"><p class="intel-kicker">Player Intelligence by Paper</p><h1>Under<br><em>maintenance.</em></h1><p>Player Intelligence is temporarily unavailable while we carry out maintenance. Please check back soon.</p></section></div>`);
     const requestedUids=url.searchParams.getAll('uid');
     const prefill=requestedUids.length===1&&/^[0-9]{1,20}$/.test(requestedUids[0])?requestedUids[0]:'';
     return show(`<div class="intel-page"><div class="intel-topline"><span>PAPER / PLAYER INTELLIGENCE</span><span>INDIA SERVER · UID LOOKUP</span></div><section class="intel-intro"><p class="intel-kicker">Player Intelligence by Paper</p><h1>Know the<br><em>player.</em></h1><p>Go beyond the name. Explore the available account, competitive and guild details returned for a Free Fire UID.</p></section><section class="intel-search" aria-labelledby="intel-search-heading"><div class="intel-search-heading"><div><span class="intel-index">01 / START HERE</span><h2 id="intel-search-heading">Initialize a scan</h2><p>Enter an Indian-server Free Fire UID to retrieve a profile.</p></div><span class="intel-source">PAPER / INTELLIGENCE</span></div><form data-intelligence-form action="/intelligence" method="get"><label for="intel-uid">FREE FIRE UID</label><div class="intel-input-row"><input id="intel-uid" name="uid" inputmode="numeric" pattern="[0-9]{1,20}" maxlength="20" required autocomplete="off" value="${esc(prefill)}" placeholder="Enter player UID"><button type="submit">INITIALIZE SCAN <span aria-hidden="true">↗</span></button></div><p class="intel-hint">Numbers only · Indian server · No account required</p></form><p class="intel-status" data-intelligence-status role="status" aria-live="polite"></p><noscript><p class="intel-hint">JavaScript is required to run a player lookup.</p></noscript></section><div data-intelligence-results></div><section class="intel-footnote"><span>ABOUT THIS DATA</span><p>Paper presents information from an independent, unofficial data provider. Only available fields are shown. Match statistics and rank names are not inferred. BlazeZoneX is not affiliated with Garena.</p></section></div>`);
