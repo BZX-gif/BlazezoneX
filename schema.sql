@@ -47,3 +47,10 @@ CREATE INDEX IF NOT EXISTS reports_open ON reports(resolved,id);
 CREATE INDEX IF NOT EXISTS audit_recent ON audit(created DESC);
 CREATE INDEX IF NOT EXISTS users_free_agents ON users(created DESC,handle) WHERE role IN ('player','admin') AND lft=1;
 CREATE INDEX IF NOT EXISTS users_approved_orgs ON users(created DESC,id) WHERE org_status='approved';
+
+-- Admin cleanup & listing performance: public ordering, hostile-sort protection
+-- and the completed-result join used by every ranking board.
+CREATE INDEX IF NOT EXISTS tournaments_listing ON tournaments(private,status,starts);
+CREATE INDEX IF NOT EXISTS tournaments_recent ON tournaments(created DESC);
+CREATE INDEX IF NOT EXISTS tournaments_completed_public ON tournaments(id) WHERE status='Completed' AND private=0;
+CREATE INDEX IF NOT EXISTS matches_schedule ON matches(tid,starts);

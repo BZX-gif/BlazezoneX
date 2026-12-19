@@ -119,3 +119,51 @@ test('the server bounds stalled requests with one retryable 504 without breaking
  assert.match(asset.headers.get('content-type'),/text\/css/);
  await asset.arrayBuffer();
 });
+
+function pageBody(title){
+ return '<!doctype html><html><head><title>'+title+' · BlazeZoneX</title></head><body class="theme-rankings" data-page="rankings"><main id="content" tabindex="-1"><h1>'+title+'</h1></main></body></html>';
+}
+
+test('a single stalled navigation retries automatically and renders the page',async t=>{
+ let calls=0;
+ const fetchImpl=function(url){
+  calls++;
+  if(calls===1)return Promise.reject(new Error('transient connection reset'));
+  return Promise.resolve({ok:true,redirected:false,url:String(url),text:()=>Promise.resolve(pageBody('Rankings'))});
+ };
+ const {w,errors}=browser('<main id="content" tabindex="-1"><a id="rank" href="/rankings">Rankings</a></main>','https://example.test/',{fetchImpl});
+ t.after(()=>w.close());
+ w.document.getElementById('rank').dispatchEvent(new w.MouseEvent('click',{bubbles:true,cancelable:true,button:0}));
+ await waitFor(()=>w.document.querySelector('#content h1'));
+ assert.equal(w.document.querySelector('#content h1').textContent,'Rankings');
+ assert.equal(calls,2,'one retry, then success');
+ assert.equal(w.location.pathname,'/rankings');
+ assert.deepEqual(errors,[]);
+});
+
+test('two failed attempts show a retry panel instead of forcing a hidden full reload',async t=>{
+ let calls=0;
+ const fetchImpl=function(){calls++;return Promise.reject(new Error('offline'));};
+ const {w,errors}=browser('<main id="content" tabindex="-1"><a id="rank" href="/rankings">Rankings</a></main>','https://example.test/',{fetchImpl});
+ t.after(()=>w.close());
+ w.document.getElementById('rank').dispatchEvent(new w.MouseEvent('click',{bubbles:true,cancelable:true,button:0}));
+ await waitFor(()=>w.document.querySelector('#content .alert-card'));
+ assert.match(w.document.querySelector('#content').textContent,/This page could not be loaded/);
+ assert.match(w.document.querySelector('#content').textContent,/Try again/);
+ assert.equal(calls,2);
+ // A jsdom "Not implemented: navigation" error here would mean the old hidden
+ // location.href fallback restarted the same slow request behind the user.
+ assert.deepEqual(errors,[]);
+ assert.equal(w.location.pathname,'/');
+});
+
+test('re-tapping the section you are already in does not trigger a slow reload',async t=>{
+ let calls=0;
+ const {w,errors}=browser('<nav class="site-nav"><a id="here" class="current" href="/rankings">Rankings</a></nav><main id="content" tabindex="-1"><h1>Rankings</h1></main>','https://example.test/rankings',{fetchImpl:function(){calls++;return new Promise(()=>{});}});
+ t.after(()=>w.close());
+ const event=new w.MouseEvent('click',{bubbles:true,cancelable:true,button:0});
+ w.document.getElementById('here').dispatchEvent(event);
+ assert.equal(event.defaultPrevented,true);
+ assert.equal(calls,0);
+ assert.deepEqual(errors,[]);
+});

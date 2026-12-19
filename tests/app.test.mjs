@@ -120,6 +120,15 @@ test('HTTP and SQLite: accounts, competition, recruitment and moderation',async 
   await status(`/squads/${dsid}/approve`,404,{player:d.uid},e.cookie);
   assert.equal(db.prepare("SELECT lft FROM users WHERE handle='delta'").get().lft,0);
   assert.ok(!(await (await status('/squads',200)).text()).includes('/players/delta'));
+  // A roster spot hides the create form and blocks creating a second squad
+  const memberBoard=await (await status('/squads',200,null,d.cookie)).text();
+  assert.ok(!memberBoard.includes('action="/squads"'),'a squad member must not see the create form');
+  assert.match(memberBoard,/id="my-squad"/);
+  assert.match(memberBoard,/already on a squad roster/);
+  assert.ok(memberBoard.includes(`/squads/${dsid}`));
+  assert.match(memberBoard,/Open squad/);
+  const memberBlocked=await status('/squads',409,{name:'Delta Own Team',description:'Cannot captain two',language:'Hindi',mode:'Squad',capacity:4},d.cookie);
+  assert.match(await memberBlocked.text(),/Leave that squad before creating your own/);
   // The squad page becomes a clear member view with a leave button
   const memberPage=await (await status(`/squads/${dsid}`,200,null,d.cookie)).text();
   assert.match(memberPage,/You're in/);assert.match(memberPage,/Leave squad/);
@@ -129,6 +138,8 @@ test('HTTP and SQLite: accounts, competition, recruitment and moderation',async 
   // Leaving restores the normal squad page with the join call-to-action
   const leftPage=await (await status(`/squads/${dsid}`,200,null,d.cookie)).text();
   assert.match(leftPage,/Request to join/);assert.ok(!leftPage.includes('Leave squad'));
+  // ...and brings the create-squad option back for the now squad-less player
+  assert.match(await (await status('/squads',200,null,d.cookie)).text(),/action="\/squads"/);
  });
  await t.test('one owned squad per player, concurrent creates and legacy owners',async()=>{
   const second={name:'Second Team',description:'Another roster',language:'English',mode:'Squad',capacity:4};
