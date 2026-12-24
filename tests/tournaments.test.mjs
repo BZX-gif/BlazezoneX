@@ -140,15 +140,13 @@ test('organizer identity: permanent name, optional YouTube, admin-only approval 
  assert.match(revokedHostView,/Night Owls Solo/);assert.match(revokedHostView,/New tournaments and publishing are locked/);
  assert.match(await html(path),/Night Owls Solo/);
 
- // Player upgrade: YouTube optional, permanent name, withdraw request.
+ // TEMP-GUILD-LOCK: player upgrade is admin-only while organizer setup is paused.
  const up=await signup('upgrader','player');
- await status('/upgrade',303,{org_name:'Rising Sun Esports',ff_uid:'5588991122',instagram:'risingsun'},up);
- const upRow=db.prepare("SELECT role,org_name,org_status,youtube FROM users WHERE handle='upgrader'").get();
- assert.deepEqual({...upRow},{role:'organizer',org_name:'Rising Sun Esports',org_status:'locked',youtube:''});
- await status('/upgrade',403,{org_name:'Second Name',ff_uid:'5588991122'},up);
- await status('/organizer/request',303,{message:'Community duo nights every Friday with public match sheets.'},up);
- await status('/organizer/request',303,{withdraw:'1'},up);
- assert.equal(db.prepare("SELECT org_status FROM users WHERE handle='upgrader'").get().org_status,'locked');
+ await status('/upgrade',403,{org_name:'Rising Sun Esports',ff_uid:'5588991122',instagram:'risingsun'},up);
+ const upRow=db.prepare("SELECT role,org_name,org_status FROM users WHERE handle='upgrader'").get();
+ assert.deepEqual({...upRow},{role:'player',org_name:'',org_status:'none'});
+ // The paused setup screen replaces the become-organizer form for non-admins.
+ assert.match(await html('/organizer',up),/Becoming an organizer is paused/);
  await req('/logout',{},up);
 });
 

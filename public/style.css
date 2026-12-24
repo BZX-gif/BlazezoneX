@@ -263,6 +263,13 @@ time.cd.soon{color:var(--ember)!important}
 .meter-meta b,.meter-meta .meter-value{color:var(--ink-soft);font-family:var(--font-display);font-size:10px;font-weight:700}
 .meter{height:4px;border-radius:4px;background:rgba(151,166,204,.12);overflow:hidden}
 .meter>div{height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--mode,var(--violet)),var(--cyan));box-shadow:0 0 12px color-mix(in srgb,var(--mode,var(--violet)) 35%,transparent);transition:width .6s var(--ease)}
+/* TEMP-GUILD-LOCK: founding-member cap bar (remove with the TEMP block in server.mjs) */
+.guild-cap{margin-top:18px;padding:13px 15px;border:1px solid rgba(166,120,255,.28);border-radius:14px;background:rgba(166,120,255,.07)}
+.guild-cap .meter{height:6px}
+.guild-cap-note{margin:9px 0 0;color:var(--muted);font-size:10.5px;line-height:1.5}
+.guild-cap.full{border-color:rgba(255,201,104,.32);background:rgba(255,201,104,.07)}
+.guild-cap.full .meter>div{background:linear-gradient(90deg,var(--gold),var(--ember))}
+.auth-panel .guild-cap{margin-top:4px;margin-bottom:6px}
 .card-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line);color:#9ca6be;font-size:11px}
 .slots{display:inline-flex;align-items:center;gap:6px;color:var(--mode,var(--volt));font-weight:650}
 .slots .ic{width:14px;height:14px}
@@ -412,6 +419,9 @@ time.cd.soon{color:var(--ember)!important}
 .organizer-stack small{font-size:9.5px;color:var(--muted)}
 .organizer-stack>a>.ic{width:15px;color:var(--cyan)}
 .organizer-cta{display:flex;align-items:center;justify-content:space-between;padding:13px 15px;border-radius:10px;background:var(--cyan);color:#071018;font-size:11.5px;font-weight:750}
+/* TEMP-GUILD-LOCK: disabled state while organizer signups are admin-only */
+.organizer-cta-locked{background:rgba(151,166,204,.1);color:#93a0b8;cursor:default;justify-content:flex-start;gap:9px}
+.organizer-cta-locked .ic{width:14px;flex:0 0 auto}
 .organizer-cta .ic{width:16px}
 
 /* Final callout */
