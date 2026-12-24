@@ -203,7 +203,14 @@ function layout(path,u,body,{baseUrl}){
 </body>
 </html>`;
 }
-export function createApp(file=':memory:', origin='', {readOnly=false,pool,adminEmail=process.env.ADMIN_EMAIL||'',anonTtl=5000,freeFireFetch=fetch,requestTimeoutMs=Number(process.env.REQUEST_TIMEOUT_MS)||15000}={}){
+// Only explicit false-like values disable maintenance via the environment.
+// Unset, empty or unrecognized values keep the safe ON default.
+export function parseMaintenanceFlag(value) {
+ if (value === undefined || value === null) return true;
+ if (typeof value === 'boolean') return value;
+ return !['0', 'false', 'no', 'off'].includes(String(value).trim().toLowerCase());
+}
+export function createApp(file=':memory:', origin='', {readOnly=false,pool,adminEmail=process.env.ADMIN_EMAIL||'',anonTtl=5000,freeFireFetch=fetch,requestTimeoutMs=Number(process.env.REQUEST_TIMEOUT_MS)||15000,intelligenceMaintenance=false}={}){
  const requestTimeout=Number.isFinite(Number(requestTimeoutMs))&&Number(requestTimeoutMs)>0?Number(requestTimeoutMs):15000;
  // Use a trusted public origin for cached share previews and calendar links, never the request Host.
  const baseUrl=origin?new URL(origin).origin:'https://blazezonex.vercel.app';
@@ -263,7 +270,7 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
  const lookupPlayer=createFreeFireService({fetchImpl:freeFireFetch});
  const lookupPlayerImage=createFreeFireImageService({fetchImpl:freeFireFetch});
  const intelligenceRates=new Map();
- const INTELLIGENCE_MAINTENANCE=true; // Set to false to restore Player Intelligence.
+ const INTELLIGENCE_MAINTENANCE=Boolean(intelligenceMaintenance); // Injectable; production entry points default to ON.
  // Short-lived, per-instance cache for PUBLIC anonymous HTML only. Requests
  // carrying a session cookie always bypass it, so personalized pages and
  // joined-only room credentials can never be served from this cache.
@@ -313,7 +320,8 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
     return res.end(req.method==='HEAD'?undefined:blob);
    }
    if(path==='/api/player-intelligence'||path==='/api/player-intelligence-image'){
-    const sendJson=(status,body)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(body));};
+    const sendJson=(status,body,extra)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...(extra||{})});res.end(JSON.stringify(body));};
+    const retryAfter={'Retry-After':'60'}; // Matches the 60s instance-local throttle window.
     if(INTELLIGENCE_MAINTENANCE)return sendJson(503,{error:'Player Intelligence is under maintenance. Please check back soon.'});
     if(req.method!=='GET')return sendJson(405,{error:'Method not allowed.'});
     // Socket address is deliberately used instead of client-controlled forwarding headers.
@@ -322,10 +330,10 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
     if(intelligenceRates.size>1000)for(const [ip,entry] of intelligenceRates)if(entry.until<=timestamp)intelligenceRates.delete(ip);
     let rate=intelligenceRates.get(address);
     if(!rate||rate.until<=timestamp){
-     if(intelligenceRates.size>=5000)return sendJson(429,{error:'Too many requests. Please try again later.'});
+     if(intelligenceRates.size>=5000)return sendJson(429,{error:'Too many requests. Please try again later.'},retryAfter);
      rate={until:timestamp+60000,count:0};intelligenceRates.set(address,rate);
     }
-    if(++rate.count>30)return sendJson(429,{error:'Too many requests. Please try again in a minute.'});
+    if(++rate.count>30)return sendJson(429,{error:'Too many requests. Please try again in a minute.'},retryAfter);
     try{
      const values=url.searchParams.getAll('uid');
      if(values.length!==1)return sendJson(400,{error:'Enter one numeric Free Fire UID.'});
@@ -338,8 +346,9 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
      }
      const result=await lookupPlayer(values[0]);return sendJson(200,result);
     }catch(e){
-     const status=({INVALID_UID:400,INVALID_MEDIA:404,UPSTREAM_REJECTED:400,RATE_LIMITED:429,TIMEOUT:504,REGION_MISMATCH:422,IDENTITY_MISMATCH:502,MALFORMED_RESPONSE:502,UPSTREAM_UNAVAILABLE:503})[e.code]||503;
-     return sendJson(status,{error:e instanceof FreeFireApiError?e.message:'Player lookup is temporarily unavailable.'});
+     // PLAYER_NOT_FOUND is reserved: no verified provider contract exists, so it is never emitted.
+     const status=({INVALID_UID:400,INVALID_MEDIA:404,UPSTREAM_REJECTED:400,RATE_LIMITED:429,TIMEOUT:504,REGION_MISMATCH:422,IDENTITY_MISMATCH:502,MALFORMED_RESPONSE:502,PROVIDER_UNAVAILABLE:503,UPSTREAM_UNAVAILABLE:503,PLAYER_NOT_FOUND:404})[e.code]||503;
+     return sendJson(status,{error:e instanceof FreeFireApiError?e.message:'Player lookup is temporarily unavailable.'},status===429?retryAfter:undefined);
     }
    }
    if(req.method==='GET'&&!req.headers.cookie){
@@ -1124,7 +1133,7 @@ function configuredApp(){
  const origin=process.env.APP_ORIGIN||'';
  const pool=process.env.DATABASE_URL?deploymentPool(process.env.DATABASE_URL,process.env.DATABASE_CA_CERT):undefined;
  if(pool&&onVercel&&(!origin.startsWith('https://')||new URL(origin).origin!==origin))throw new Error('Set APP_ORIGIN to the exact deployment HTTPS origin.');
- return createApp(onVercel?':memory:':(process.env.DB_PATH||'blazezonex.sqlite'),origin,{pool,readOnly:onVercel&&!pool,adminEmail:process.env.ADMIN_EMAIL||''});
+ return createApp(onVercel?':memory:':(process.env.DB_PATH||'blazezonex.sqlite'),origin,{pool,readOnly:onVercel&&!pool,adminEmail:process.env.ADMIN_EMAIL||'',intelligenceMaintenance:parseMaintenanceFlag(process.env.PLAYER_INTELLIGENCE_MAINTENANCE)});
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){const {server}=configuredApp();server.listen(Number(process.env.PORT||3000),'0.0.0.0',()=>console.log('BlazeZoneX ready'));}
 

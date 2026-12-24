@@ -7,8 +7,10 @@ import handler,{createApp} from '../server.mjs';
 
 test('Vercel entry point serves public pages without accepting ephemeral writes',async t=>{
  process.env.VERCEL='1';
+ // Explicit env override for this test only; production defaults to maintenance ON.
+ process.env.PLAYER_INTELLIGENCE_MAINTENANCE='false';
  const server=createServer(handler).listen(0,'127.0.0.1');
- t.after(()=>{server.close();delete process.env.VERCEL;});
+ t.after(()=>{server.close();delete process.env.VERCEL;delete process.env.PLAYER_INTELLIGENCE_MAINTENANCE;});
  await once(server,'listening');
  const base=`http://127.0.0.1:${server.address().port}`;
  const page=await fetch(base);
@@ -17,6 +19,7 @@ test('Vercel entry point serves public pages without accepting ephemeral writes'
  assert.equal((await fetch(base+'/style.css')).status,200);
  const intelligence=await fetch(base+'/intelligence');assert.equal(intelligence.status,200);assert.match(await intelligence.text(),/INITIALIZE SCAN/);
  const invalid=await fetch(base+'/api/player-intelligence?uid=invalid');assert.equal(invalid.status,400);assert.equal(invalid.headers.get('cache-control'),'no-store');
+ assert.equal((await fetch(base+'/api/player-intelligence?uid=1234')).status,400);
  assert.equal((await fetch(base+'/signup',{method:'POST'})).status,503);
 });
 
