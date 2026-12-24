@@ -935,6 +935,56 @@
     }, 6000);
   }
 
+  /* ----- Admin console terminal -----
+     The form still posts normally without JS; here it runs inline so the
+     console feels like a real shell. Command history rides on ArrowUp/Down. */
+  function appendTermLine(screen, kind, text) {
+    var p = document.createElement('p');
+    p.className = 'term-line ' + (kind === 'err' ? 'is-err' : kind === 'ok' ? 'is-ok' : kind === 'cmd' ? 'is-cmd' : 'is-info');
+    p.textContent = text;
+    screen.appendChild(p);
+    screen.scrollTop = screen.scrollHeight;
+  }
+  var termHistory = [], termHistoryAt = 0;
+  document.addEventListener('submit', function (e) {
+    var form = e.target;
+    if (!form || !form.matches || !form.matches('[data-terminal-form]')) return;
+    e.preventDefault();
+    var input = form.querySelector('[name="cmd"]');
+    var screen = form.parentNode ? form.parentNode.querySelector('[data-term-screen]') : null;
+    if (!input || !screen) return;
+    var cmd = input.value.trim();
+    if (!cmd) return;
+    termHistory.push(cmd); termHistoryAt = termHistory.length;
+    appendTermLine(screen, 'cmd', 'bzx@arena:~$ ' + cmd);
+    input.value = '';
+    var body = new URLSearchParams();
+    body.append('cmd', cmd);
+    body.append('format', 'json');
+    fetch(form.action, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() })
+      .then(function (r) {
+        var type = r.headers.get('Content-Type') || '';
+        if (!r.ok || type.indexOf('application/json') === -1) throw new Error('server replied ' + r.status);
+        return r.json();
+      })
+      .then(function (data) {
+        (data.lines || []).forEach(function (l) { appendTermLine(screen, l.kind, l.text); });
+      })
+      .catch(function (err) {
+        appendTermLine(screen, 'err', 'Console error: ' + (err && err.message ? err.message : 'request failed'));
+      });
+  });
+  document.addEventListener('keydown', function (e) {
+    var input = e.target;
+    if (!input || !input.matches || !input.matches('.term-input')) return;
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    if (!termHistory.length) return;
+    e.preventDefault();
+    if (e.key === 'ArrowUp') termHistoryAt = Math.max(0, termHistoryAt - 1);
+    else termHistoryAt = Math.min(termHistory.length, termHistoryAt + 1);
+    input.value = termHistory[termHistoryAt] || '';
+  });
+
   /* ----- Confirm destructive actions ----- */
   document.addEventListener('click', function (e) {
     var btn = e.target.closest ? e.target.closest('button.danger, .btn-sm.danger') : null;
