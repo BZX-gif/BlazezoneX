@@ -2,7 +2,7 @@ PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT NOT NULL UNIQUE,password TEXT NOT NULL, name TEXT NOT NULL, handle TEXT NOT NULL UNIQUE,role TEXT NOT NULL CHECK(role IN ('player','organizer','moderator','admin')),bio TEXT NOT NULL DEFAULT '',lft INTEGER NOT NULL DEFAULT 0,ff_uid TEXT NOT NULL DEFAULT '',game_role TEXT NOT NULL DEFAULT '',instagram TEXT NOT NULL DEFAULT '',youtube TEXT NOT NULL DEFAULT '',org_name TEXT NOT NULL DEFAULT '',org_status TEXT NOT NULL DEFAULT 'none',created TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, uid TEXT NOT NULL REFERENCES users(id), expires INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS tournaments(id TEXT PRIMARY KEY,owner TEXT NOT NULL REFERENCES users(id),title TEXT NOT NULL,description TEXT NOT NULL,mode TEXT NOT NULL, starts INTEGER NOT NULL,deadline INTEGER NOT NULL CHECK(deadline<starts),capacity INTEGER NOT NULL CHECK(capacity BETWEEN 2 AND 48),rules TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'Draft' CHECK(status IN ('Draft','Published','Registration Closed','Ongoing','Completed','Cancelled')),created INTEGER NOT NULL, reason TEXT, code TEXT, private INTEGER NOT NULL DEFAULT 0, entry_type TEXT NOT NULL DEFAULT 'teams');
-CREATE TABLE IF NOT EXISTS registrations(tid TEXT REFERENCES tournaments(id),uid TEXT REFERENCES users(id),PRIMARY KEY(tid,uid));
+CREATE TABLE IF NOT EXISTS registrations(tid TEXT REFERENCES tournaments(id),uid TEXT REFERENCES users(id),slot INTEGER,PRIMARY KEY(tid,uid));
 CREATE TABLE IF NOT EXISTS saved_tournaments(uid TEXT NOT NULL REFERENCES users(id),tid TEXT NOT NULL REFERENCES tournaments(id),created INTEGER NOT NULL,PRIMARY KEY(uid,tid));
 CREATE TABLE IF NOT EXISTS squads(id TEXT PRIMARY KEY,owner TEXT REFERENCES users(id),name TEXT NOT NULL,description TEXT NOT NULL,language TEXT NOT NULL,mode TEXT NOT NULL,capacity INTEGER NOT NULL,recruiting INTEGER NOT NULL DEFAULT 1,looking_for TEXT NOT NULL DEFAULT '',play_time TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS members(sid TEXT REFERENCES squads(id),uid TEXT REFERENCES users(id),status TEXT CHECK(status IN ('pending','member')),invited INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(sid,uid));
@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS team_results(mid TEXT NOT NULL REFERENCES matches(id)
 CREATE INDEX IF NOT EXISTS tournaments_owner ON tournaments(owner,created);
 CREATE INDEX IF NOT EXISTS tournaments_public ON tournaments(status,starts);
 CREATE INDEX IF NOT EXISTS registrations_user ON registrations(uid);
+-- One chosen lobby slot per entry (NULL while a Duo/Squad roster member is grouped by team slot).
+CREATE UNIQUE INDEX IF NOT EXISTS registrations_slot ON registrations(tid,slot);
 CREATE INDEX IF NOT EXISTS saved_tournaments_user ON saved_tournaments(uid,created DESC);
 CREATE INDEX IF NOT EXISTS saved_tournaments_tournament ON saved_tournaments(tid);
 CREATE INDEX IF NOT EXISTS squads_owner ON squads(owner);

@@ -424,7 +424,8 @@ test('existing local SQLite databases upgrade in place (NOT NULL results.positio
  INSERT INTO users(id,email,password,name,handle,role) VALUES('p-old','pold@example.org','x:y','Old Player','oldplayer','player');
  INSERT INTO tournaments(id,owner,title,description,mode,starts,deadline,capacity,rules,created) VALUES('t-old','u-old','Old Cup','Legacy','Duo',200000,100000,12,'Fair',50000);
  INSERT INTO matches VALUES('m-old','t-old','M1',200000,'',1,'[12,9]');
- INSERT INTO results VALUES('m-old','p-old',1,2,14,210000,'u-old');`);
+ INSERT INTO results VALUES('m-old','p-old',1,2,14,210000,'u-old');
+ INSERT INTO registrations VALUES('t-old','p-old');`);
  const schema=readFileSync(new URL('../schema.sql',import.meta.url),'utf8');
  let n=0;const genCode=()=>`OLDCD${++n}`;
  migrateSqlite(legacy,schema,genCode);
@@ -434,6 +435,8 @@ test('existing local SQLite databases upgrade in place (NOT NULL results.positio
  assert.equal(legacy.prepare('SELECT org_name,org_status FROM users WHERE id=?').get('u-old').org_status,'locked');
  assert.equal(legacy.prepare('SELECT entry_type FROM tournaments WHERE id=?').get('t-old').entry_type,'teams');
  assert.ok(legacy.prepare('SELECT code FROM tournaments WHERE id=?').get('t-old').code);
+ // Legacy registrations are backfilled with their registration order as the slot.
+ assert.equal(legacy.prepare('SELECT slot FROM registrations WHERE tid=?').get('t-old').slot,1);
  // Member rows with NULL position coexist under UNIQUE(mid,position).
  legacy.prepare("INSERT INTO users(id,email,password,name,handle,role) VALUES('p-old2','pold2@example.org','x:y','Old Mate','oldmate','player')").run();
  legacy.prepare('UPDATE results SET position=NULL WHERE mid=?').run('m-old');
