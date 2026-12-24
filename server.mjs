@@ -12,7 +12,7 @@ import {fail,text,num,time,mode,link,insta,gameRole,orgName,handle as cleanHandl
 import {buildLeaderboard,slotUsage} from './lib/competition.mjs';
 import {migrateSqlite} from './lib/sqlite-migrate.mjs';
 import {purgeTournament,purgePost,purgeSquad,reclaimSqliteSpace} from './lib/purge.mjs';
-import {makeTournamentViews,orgDisplay,formatChip,DEFAULT_RULES} from './lib/tournament-views.mjs';
+import {makeTournamentViews,orgDisplay,formatChip,DEFAULT_RULES,buildSlotBoard} from './lib/tournament-views.mjs';
 import {makeOrganizerViews} from './lib/organizer-views.mjs';
 import * as cups from './lib/tournament-service.mjs';
 import {calendarFile,cleanQuery,downloadName,parseSheetImport,rankingsCsv,rosterCsv,sheetTemplate,standingsCsv} from './lib/toolkit.mjs';
@@ -224,6 +224,24 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
  const own=(item,u)=>{if(!item)fail('Not found.',404);if(item.owner!==u.id)fail('You do not have permission to manage this item.',403);};
  const open=t=>t.status==='Published'&&now()<t.deadline&&now()<t.starts;
  const tournament=(tid)=>get('SELECT t.*,u.name organizer,u.org_name,u.org_status,u.handle,u.youtube,u.instagram,u.ff_uid,(SELECT count(*) FROM registrations WHERE tid=t.id) registered,(SELECT count(*) FROM teams WHERE tid=t.id) team_count FROM tournaments t JOIN users u ON u.id=t.owner WHERE t.id=?',tid);
+ // Occupancy of every lobby slot for ONE tournament — used by the admin slot sheet.
+ const slotSheet=async tid=>{
+  const t=await tournament(tid);
+  if(!t)return null;
+  const [members,teams,teamMembers]=await Promise.all([
+   all('SELECT u.id,u.handle,u.name,r.slot FROM registrations r JOIN users u ON u.id=r.uid WHERE r.tid=? ORDER BY u.handle',tid),
+   all('SELECT * FROM teams WHERE tid=? ORDER BY slot',tid),
+   all('SELECT * FROM team_members WHERE tid=? ORDER BY created,uid',tid)
+  ]);
+  const usage=slotUsage(t,members.length,teams.length);
+  const userById=new Map(members.map(p=>[p.id,p]));
+  const rosterByTeam=new Map();
+  for(const tm of teamMembers){
+   if(!rosterByTeam.has(tm.team_id))rosterByTeam.set(tm.team_id,[]);
+   if(userById.has(tm.uid))rosterByTeam.get(tm.team_id).push({...userById.get(tm.uid),role:tm.role});
+  }
+  return {t,usage,members,teams,slots:buildSlotBoard({usage,teams,rosterByTeam,members})};
+ };
  const statusClass=s=>s==='Published'?'open':s==='Ongoing'?'live':s==='Cancelled'?'danger':s==='Completed'?'complete':'muted';
  const card=(t,i=0)=>{const usage=slotUsage(t,t.registered,t.team_count),pct=Math.min(100,Math.round(100*usage.used/Math.max(1,usage.capacity))),when=calendarParts(t.starts),modeName=String(t.mode||'Solo').toLowerCase();
   return `<article class="card tournament-card mode-${esc(modeName)}" style="--card-order:${i}"><div class="card-top"><span class="chip mode-chip">${ic(t.mode==='Solo'?'user':'users')}${esc(formatChip(t))}</span> <span class="badge ${open(t)?(usage.full?'muted':'open'):statusClass(t.status)}">${open(t)?(usage.full?'Full':'Registration open'):t.status==='Published'?'Registration closed':esc(t.status)}</span></div><div class="card-event"><span class="card-date" aria-hidden="true"><b>${esc(when.day)}</b><small>${esc(when.month)}</small></span><div class="card-event-title"><span class="card-serial">ARENA / ${String(i+1).padStart(2,'0')}</span><h3><a href="/tournaments/${esc(t.id)}">${esc(t.title)}</a></h3></div></div><p class="card-meta">By <b>${esc(orgDisplay(t))}</b></p><p class="card-schedule">${ic('clock')}${t.status!=='Completed'&&t.status!=='Cancelled'&&t.starts>now()?`<time data-cd="${t.starts}">${date(t.starts)}</time>`:`<span>${date(t.starts)}</span>`}</p><div class="lobby-meter"><div class="meter-meta"><span>Lobby fill</span><span class="meter-value" role="img" aria-label="${pct}% filled">${pct}%</span></div><div class="meter" role="presentation"><div style="width:${pct}%"></div></div></div><div class="card-foot"><span>${usage.used} / ${usage.capacity} ${esc(usage.unit)}</span><span class="slots">${usage.left} left${ic('arrow')}</span></div></article>`;};
@@ -772,7 +790,7 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
     }
     const [t,members,teams,teamMembers,matches,rooms,results,teamResults,isSaved]=await Promise.all([
      tournament(key),
-     all('SELECT u.id,u.handle,u.name FROM registrations r JOIN users u ON u.id=r.uid WHERE r.tid=? ORDER BY u.handle',key),
+     all('SELECT u.id,u.handle,u.name,r.slot FROM registrations r JOIN users u ON u.id=r.uid WHERE r.tid=? ORDER BY u.handle',key),
      all('SELECT * FROM teams WHERE tid=? ORDER BY slot',key),
      all('SELECT * FROM team_members WHERE tid=? ORDER BY created,uid',key),
      all('SELECT * FROM matches WHERE tid=? ORDER BY starts,id LIMIT 100',key),
@@ -793,6 +811,7 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
     const myMembership=u?teamMembers.find(m=>m.uid===u.id):null;
     const myTeam=myMembership?teams.find(x=>x.id===myMembership.team_id):null;
     const myRoster=myTeam?(rosterByTeam.get(myTeam.id)||[]):[];
+    const slots=buildSlotBoard({usage,teams,rosterByTeam,members});
     const requestedMatch=url.searchParams.get('match')||'';
     const scoredIds=new Set([...results.map(r=>r.mid),...teamResults.map(r=>r.mid)]);
     const matchId=matches.some(m=>m.id===requestedMatch)&&scoredIds.has(requestedMatch)?requestedMatch:'';
@@ -801,7 +820,7 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
     const next={Draft:'Published',Published:'Registration Closed','Registration Closed':'Ongoing',Ongoing:'Completed'}[t.status];
     const approved=cups.isApprovedOrganizer(u);
     const codeStrip=`<div class="code-strip"><div class="code-strip-main"><span class="code-symbol">${ic('shield')}</span><div><p class="eyebrow">Private circuit code</p><p class="code-value"><button type="button" class="copy-button" data-copy="${esc(t.code||'')}" aria-label="Copy tournament code ${esc(t.code||'')}">${esc(t.code||'—')}</button><span class="card-meta">Tap to copy · share with your squad${t.private?' · hidden from public listings':''}</span></p></div></div>${mine?form(`/tournaments/${key}/code`,'','Rotate code','inline'):`<span class="code-verified">${ic('check')}Verified event</span>`}</div>`;
-    const joinBox=tv.joinPanel({t,u,mine,joined,usage,myMembership,myTeam,myRoster,isOpen:open(t)});
+    const joinBox=tv.joinPanel({t,u,mine,joined,usage,myMembership,myTeam,myRoster,isOpen:open(t),slots});
     const pct=Math.min(100,Math.round(100*usage.used/Math.max(1,usage.capacity))),when=calendarParts(t.starts);
     const stats=`<div class="stats detail-stats"><div class="stat"><b>${usage.used}<small> / ${usage.capacity}</small></b><span>${esc(usage.unit)} registered</span></div><div class="stat"><b>${members.length}<small> / ${usage.maxPlayers}</small></b><span>Players locked in</span></div><div class="stat"><b>${usage.left}</b><span>${esc(usage.unit)} remaining</span></div></div>`;
     const tournamentHero=`<section class="tournament-hero mode-${esc(String(t.mode).toLowerCase())}"><div class="tournament-hero-art" aria-hidden="true"></div><a class="back-link" href="/tournaments">${ic('chevronLeft')}Back to tournament arena</a><div class="tournament-hero-grid"><div class="tournament-hero-copy"><div class="tournament-badges"><span class="badge ${statusClass(t.status)}">${t.status==='Ongoing'?'<i></i>':''}${esc(t.status)}</span><span class="badge muted">${esc(fmt.shortLabel)}</span>${fmt.isRandom?'<span class="badge open">Open for random</span>':''}${t.private?'<span class="badge muted">Private</span>':''}</div><p class="eyebrow">Free Fire / ${esc(t.mode)} circuit</p><h1>${esc(t.title)}</h1><p class="tournament-host">Presented by <a href="/players/${esc(t.handle)}">${esc(orgDisplay(t))}${ic('arrow')}</a></p><div class="tournament-facts"><div>${ic('calendar')}<span>Match day<b><time data-cd="${t.starts}">${date(t.starts)}</time></b></span></div><div>${ic('clock')}<span>Registration<b>${t.deadline>now()?`<time data-cd="${t.deadline}" data-cd-label="closes">${date(t.deadline)}</time>`:`Closed · ${date(t.deadline)}`}</b></span></div><div>${ic('trophy')}<span>Entry fee<b>Free · ₹0</b></span></div></div></div><aside class="tournament-capacity"><div class="capacity-date"><span>${esc(when.month)}</span><b>${esc(when.day)}</b><small>IST / 2026</small></div><div class="capacity-ring" style="--capacity:${pct}"><span><b>${pct}%</b><small>lobby filled</small></span></div><p>${usage.full?'The lobby is at full capacity.':`<b>${usage.left}</b> ${esc(usage.unit)} left to claim.`}</p><a class="button${open(t)&&!usage.full?'':' secondary'}" href="#registration">${open(t)&&!usage.full?'Secure your slot':'View event details'}${ic('arrow')}</a></aside></div></section>`;
@@ -809,7 +828,7 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
     return show(tournamentHero+codeStrip+tools
      +`<nav class="detail-nav" aria-label="Tournament sections"><a href="#overview">Overview</a><a href="#participants">Participants</a><a href="#schedule">Match schedule</a><a href="#standings">Standings</a></nav>`
      +`<div class="detail-overview" id="overview"><article class="card event-brief"><div class="card-kicker"><span class="card-icon">${ic('grid')}</span><div><p class="eyebrow">Tournament brief</p><h2>Built for your next big play.</h2></div></div><p class="prose">${esc(t.description)}</p>${stats}<div class="lobby-meter"><div class="meter-meta"><span>Lobby capacity</span><b>${usage.used} / ${usage.capacity} ${esc(usage.unit)}</b></div><div class="meter"><div style="width:${pct}%"></div></div></div><p class="format-line">${ic(fmt.kind==='solo'?'user':'users')}<span>${esc(fmt.formatLabel)}</span></p><div class="host-by"><span class="card-meta">Official host</span><div class="host-by-line"><b>${esc(orgDisplay(t))}</b>${profile(t.organizer,t.handle)}</div></div>${creatorLinks(t)}${t.reason?`<p class="notice warn">${ic('alert')}<span>Cancellation reason: ${esc(t.reason)}</span></p>`:''}<div class="registration-box" id="registration"><p class="eyebrow">Player check-in</p>${joinBox}</div></article><aside class="card rules-card"><span class="rules-number" aria-hidden="true">RULES / 01</span><span class="card-icon">${ic('shield')}</span><p class="eyebrow">Fair play protocol</p><h2>Format &amp; arena rules</h2><p class="prose">${esc(t.rules)}</p><div class="rules-foot">${ic('check')}Host-reviewed · Audited results</div>${u&&t.status!=='Draft'?report('tournament:'+key):''}</aside></div>`
-     +tv.participantsSection({t,usage,teams,rosterByTeam,members})
+     +tv.participantsSection({t,usage,teams,rosterByTeam,members,slots})
      +tv.scheduleSection({t,matches,rooms,results,teamResults,mine,joined})
      +tv.leaderboardSection({t,board})
      +(mine?tv.hostControls({t,fmt,usage,u,approved,canManage:approved||t.status!=='Draft',next,matches,rooms,teams,rosterByTeam,members,results,teamResults}):''));
@@ -839,6 +858,17 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
     const calendarHelp=`<aside class="panel calendar-help"><div><p class="eyebrow">Stay in sync</p><h2>Calendar reminders</h2><p>Download “My calendar (.ics)” above and add the private feed to a calendar app. It includes event and match reminders where the app supports them. BlazeZoneX does not send email or push notifications.</p></div><details><summary>हिंदी में · Hindi</summary><p lang="hi">अपनी निजी कैलेंडर फ़ाइल डाउनलोड करके कैलेंडर ऐप में जोड़ें। ऐप के अनुसार प्रतियोगिता और मैच के रिमाइंडर दिखेंगे। BlazeZoneX ईमेल या पुश नोटिफ़िकेशन नहीं भेजता।</p></details></aside>`;
     if(page==='admin'){
      if(!['admin','moderator'].includes(u.role))fail('Access denied.',403);
+     // Admin slot sheet: /admin/tournaments/<id> — every slot of one tournament.
+     if(key==='tournaments'&&sub){
+      const sheet=await slotSheet(sub);
+      if(!sheet)fail('Tournament not found.',404);
+      const {t,usage,slots}=sheet;
+      return show(`<a class="back-link" href="/admin#managed-tournaments">${ic('chevronLeft')}Back to admin console</a>
+       <div class="heading admin-slot-heading"><span class="heading-code">BZX // ADMIN</span><p class="eyebrow">Admin / lobby slots</p><h1>Slot list</h1><p class="lede">${esc(t.title)} · ${esc(usage.formatLabel)} · ${esc(t.status)} · starts ${date(t.starts)}</p></div>
+       <div class="admin-slot-actions"><a class="section-link" href="/tournaments/${esc(t.id)}">Open the public tournament page${ic('arrow')}</a></div>
+       <p class="notice">${ic('grid')}<span>${usage.isTeams?`Each slot is one ${esc(usage.noun)} of ${usage.teamSize} players — the number its captain picks when registering.`:usage.isRandom?'Each slot is one player position. Open-for-random entries are grouped automatically after joining.':'Each slot is one player — the number they pick when joining.'} Taken slots show who is in them; open slots are still free.</span></p>
+       ${tv.adminSlotSheet({t,usage,slots})}`);
+     }
      const isAdmin=u.role==='admin';
      const rows=await all('SELECT * FROM reports WHERE resolved=0 ORDER BY id LIMIT 20 OFFSET ?',offset*20);
      let stats='',orgQueue='',tournamentAdmin='';
@@ -877,7 +907,7 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
       const managedPager=`<nav class="pager" aria-label="Tournament cleanup pagination">${managedPage>1?`<a href="${managedLink(managedPage-1)}">${ic('chevronLeft')}Previous</a>`:''}${managedRows.length===20?`<a href="${managedLink(managedPage+1)}">Next${ic('chevronRight')}</a>`:''}</nav>`;
       tournamentAdmin=`<section id="managed-tournaments" class="admin-manage"><div class="section-head"><div><p class="eyebrow">Admin / cleanup</p><h2>Manage tournaments</h2><p>Permanently delete unwanted events. Every match, room credential, named team, registration, score row and linked report is removed in one transaction and the database space is released — so this is the safe way to clean up test or duplicate lobbies.</p></div><span class="chip">${managedCount} ${managedCount===1?'event':'events'}</span></div>
        <form class="panel filters admin-manage-filters" method="get" action="/admin"><label class="field"><span>Search tournaments</span><input name="tq" type="search" maxlength="60" value="${esc(managedQuery)}" placeholder="Title, host or organizer"></label><label class="field"><span>Status</span><select name="t">${[['all','All statuses'],['active','Live &amp; upcoming'],['completed','Completed &amp; cancelled'],['drafts','Drafts only']].map(([value,label])=>`<option value="${value}"${managedFilter===value?' selected':''}>${label}</option>`).join('')}</select></label><button class="btn secondary">Filter tournaments</button></form>
-       ${managedRows.length?`<div class="table-wrap"><table class="data admin-manage-table"><caption class="sr-only">Tournaments available for permanent deletion</caption><thead><tr><th scope="col">Tournament</th><th scope="col">Host</th><th scope="col">Status</th><th scope="col">Starts</th><th scope="col" class="num">Stored data</th><th scope="col">Delete</th></tr></thead><tbody>${managedRows.map(t=>`<tr><td><b>${t.status==='Draft'?esc(t.title):`<a class="manage-title" href="/tournaments/${esc(t.id)}">${esc(t.title)}</a>`}</b><small class="table-handle">${esc(t.mode)}${Number(t.private)===1?' · Private':''}</small></td><td>${esc(orgDisplay(t))}<small class="table-handle">@${esc(t.handle)}</small></td><td><span class="badge ${statusClass(t.status)}">${esc(t.status)}</span></td><td>${date(t.starts)}</td><td class="num mono-cell">${Number(t.registered)||0} entries · ${Number(t.matches)||0} matches · ${Number(t.scores)||0} scores</td><td><form class="manage-delete" method="post" action="/admin/tournaments/delete"><input type="hidden" name="id" value="${esc(t.id)}"><input type="hidden" name="tp" value="${managedPage}"><label class="check"><input type="checkbox" name="confirm" value="yes" required aria-label="Confirm permanently deleting ${esc(t.title)}"> Confirm</label><button class="btn-sm danger">${ic('trash')}Delete</button></form></td></tr>`).join('')}</tbody></table></div><p class="admin-manage-note">${ic('alert')}<span>Deletion cannot be undone. Cancel an event first if you only want to stop it accepting entries.</span></p>${managedPager}`:empty(managedQuery||managedFilter!=='all'?'No tournaments match':'No tournaments yet',managedQuery||managedFilter!=='all'?'Try a different search or status filter.':'Published tournaments will appear here for review.','trophy')}</section>`;
+       ${managedRows.length?`<div class="table-wrap"><table class="data admin-manage-table"><caption class="sr-only">Tournaments available for permanent deletion</caption><thead><tr><th scope="col">Tournament</th><th scope="col">Host</th><th scope="col">Status</th><th scope="col">Starts</th><th scope="col" class="num">Stored data</th><th scope="col">Slots</th><th scope="col">Delete</th></tr></thead><tbody>${managedRows.map(t=>`<tr><td><b>${t.status==='Draft'?esc(t.title):`<a class="manage-title" href="/tournaments/${esc(t.id)}">${esc(t.title)}</a>`}</b><small class="table-handle">${esc(t.mode)}${Number(t.private)===1?' · Private':''}</small></td><td>${esc(orgDisplay(t))}<small class="table-handle">@${esc(t.handle)}</small></td><td><span class="badge ${statusClass(t.status)}">${esc(t.status)}</span></td><td>${date(t.starts)}</td><td class="num mono-cell">${Number(t.registered)||0} entries · ${Number(t.matches)||0} matches · ${Number(t.scores)||0} scores</td><td><a class="btn-sm" href="/admin/tournaments/${esc(t.id)}">${ic('grid')}Slot list</a></td><td><form class="manage-delete" method="post" action="/admin/tournaments/delete"><input type="hidden" name="id" value="${esc(t.id)}"><input type="hidden" name="tp" value="${managedPage}"><label class="check"><input type="checkbox" name="confirm" value="yes" required aria-label="Confirm permanently deleting ${esc(t.title)}"> Confirm</label><button class="btn-sm danger">${ic('trash')}Delete</button></form></td></tr>`).join('')}</tbody></table></div><p class="admin-manage-note">${ic('alert')}<span>Deletion cannot be undone. Cancel an event first if you only want to stop it accepting entries.</span></p>${managedPager}`:empty(managedQuery||managedFilter!=='all'?'No tournaments match':'No tournaments yet',managedQuery||managedFilter!=='all'?'Try a different search or status filter.':'Published tournaments will appear here for review.','trophy')}</section>`;
      }
      return show(`<section class="dash-hero admin-dash"><span class="dash-watermark" aria-hidden="true">CTRL</span><div class="dash-id">${avatar}<div><p class="eyebrow">Protected / ${isAdmin?'platform admin':'staff'}</p><h1>${isAdmin?'Admin console':'Moderation'}</h1><p class="card-meta">${esc(u.name)} ${roleChip} <span>${isAdmin?'Compete, recruit, host, approve organizers and review reports.':'Review reports and record your actions. Organizer approvals are admin-only.'}</span></p></div></div></section>
       ${dashActions}${stats}${orgQueue}${tournamentAdmin}
