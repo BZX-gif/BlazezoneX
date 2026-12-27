@@ -211,3 +211,53 @@ test('Victor presents an announcement in premium blue on a click-to-close screen
  await new Promise(r=>setTimeout(r,400));
  assert.equal(w.document.querySelector('.ann-overlay'),null,'shown exactly once, then freed');
 });
+
+test('admins crown champions from the inbox: solo one name, squad four names, same feed',async t=>{
+ const {db,origin,user}=await boot(t);
+ const admin=user('bossman','Boss','admin');
+ const adminPage=await (await fetch(origin+'/admin',{headers:{cookie:admin.cookie}})).text();
+ assert.ok(adminPage.includes('id="admin-champion"')&&adminPage.includes('action="/admin/champion"'),'admin console carries the champion inbox');
+ const post=async(data)=>{
+  const r=await fetch(origin+'/admin/champion',{method:'POST',redirect:'manual',headers:{cookie:admin.cookie,origin,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams(data)});
+  await r.text();return r;
+ };
+ const solo=await post({title:'Friday Solo Cup',format:'solo',winner1:'SoloStar',body:'Undefeated run.'});
+ assert.equal(solo.status,303,'crowning redirects back to the champion inbox');
+ const short=await post({title:'Friday Squad Cup',format:'squad',winner1:'AaravOP',winner2:'RitikX',winner3:'SahilGod',winner4:''});
+ assert.equal(short.status,400,'a squad crown needs all four names');
+ const dup=await post({title:'Friday Squad Cup',format:'squad',winner1:'AaravOP',winner2:'aaravop',winner3:'SahilGod',winner4:'TusharYT'});
+ assert.equal(dup.status,400,'duplicate names are rejected');
+ const squad=await post({title:'Friday Squad Cup',format:'squad',winner1:'AaravOP',winner2:'RitikX',winner3:'SahilGod',winner4:'TusharYT',body:'Clean sweep.'});
+ assert.equal(squad.status,303);
+ const rows=db.prepare("SELECT kind,winners FROM announcements WHERE kind='champion' ORDER BY id").all();
+ assert.equal(rows.length,2,'champions ride the same pruned announcements table — no new storage');
+ assert.deepEqual(String(rows[0].winners).split('\n'),['SoloStar']);
+ assert.equal(String(rows[1].winners).split('\n').length,4);
+ const feed=await (await fetch(origin+'/api/announcements?after=0')).json();
+ const champ=feed.announcements.find(a=>a.kind==='champion'&&a.format==='squad');
+ assert.ok(champ&&champ.winners.length===4&&champ.winners[0]==='AaravOP','the feed carries the crowned squad');
+});
+
+test('Victor crowns the solo winner, then the squad of four, each click-to-close',async t=>{
+ const {db,origin}=await boot(t);
+ const ins=db.prepare('INSERT INTO announcements(title,body,by_name,kind,winners,created) VALUES(?,?,?,?,?,?)');
+ ins.run('Friday Solo Cup','Undefeated run.','Boss','champion','SoloStar',Date.now());
+ ins.run('Friday Squad Cup','Clean sweep.','Boss','champion','AaravOP\nRitikX\nSahilGod\nTusharYT',Date.now()+1);
+ const page=await (await fetch(origin+'/')).text();
+ const {dom,errors}=jsdomFor(t,page,origin+'/');
+ const w=dom.window;
+ w.localStorage.setItem('bzxAnnSeen','0'); /* was offline for both coronations */
+ w.fetch=async url=>fetch(new URL(url,w.location.href));
+ w.eval(script);
+ t.after(()=>{w.close();assert.deepEqual(errors,[]);});
+ await waitFor(()=>w.document.querySelector('.ann-overlay'));
+ assert.equal(w.document.querySelector('.ann-champ-name').textContent,'SoloStar','the solo champion takes the stage alone');
+ assert.match(w.document.querySelector('.ann-eyebrow').textContent,/Solo champion/);
+ w.document.querySelector('.ann-overlay').click();
+ await waitFor(()=>w.document.querySelectorAll('.ann-champ-card').length===4);
+ assert.match(w.document.querySelector('.ann-eyebrow').textContent,/Champion squad/);
+ assert.deepEqual([...w.document.querySelectorAll('.ann-champ-card')].map(c=>c.textContent.replace(/^#\d/,'' )),['AaravOP','RitikX','SahilGod','TusharYT'],'all four squad winners are crowned by name');
+ w.document.querySelector('.ann-overlay').click();
+ await waitFor(()=>!w.document.querySelector('.ann-overlay'));
+ assert.equal(w.localStorage.getItem('bzxAnnSeen'),String(db.prepare('SELECT max(id) id FROM announcements').get().id));
+});
