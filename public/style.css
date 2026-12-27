@@ -1791,23 +1791,39 @@ body.theme-intelligence{background:#09090a;color:#f5f5f5}body.theme-intelligence
 @media (max-width:680px){.ban-stage{flex-direction:column;align-items:center;gap:6px}.ban-victor{height:min(44vh,380px)}.ban-card{max-width:92vw;text-align:center}.ban-bolt-a{left:2%}.ban-bolt-b{right:2%}}
 @media (prefers-reduced-motion:reduce){.ban-bolt,.ban-overlay::before{animation:none;opacity:.3}.ban-victor,.ban-card{animation:none}}
 
-/* Victor Kane announcements: gold broadcast takeover (rotating rays + rising sparks). */
-.ann-overlay{position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;overflow:hidden;cursor:pointer;background:radial-gradient(ellipse 80% 60% at 50% 40%,rgba(255,201,104,.20),transparent 62%),radial-gradient(ellipse at center,rgba(38,24,4,.90),rgba(6,4,2,.96) 78%);animation:annIn .35s ease both}
-.ann-overlay.leaving{animation:none;opacity:0;transition:opacity .3s ease}
+/* Victor Kane announcements: premium-blue newspaper broadcast — falling
+   front pages, a live ticker and a headline stamp-in; folds away on click. */
+.ann-overlay{position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;overflow:hidden;cursor:pointer;background:radial-gradient(ellipse 75% 58% at 50% 38%,rgba(59,130,246,.26),transparent 62%),radial-gradient(ellipse at center,rgba(10,24,54,.92),rgba(2,6,18,.97) 78%);animation:annIn .35s ease both}
+.ann-overlay.leaving{animation:none;opacity:0;transition:opacity .48s ease}
 @keyframes annIn{from{opacity:0}to{opacity:1}}
-.ann-rays{position:absolute;width:170vmax;height:170vmax;left:50%;top:50%;transform:translate(-50%,-50%);background:repeating-conic-gradient(from 0deg at 50% 50%,rgba(255,201,104,.09) 0deg 9deg,transparent 9deg 22deg);animation:annSpin 46s linear infinite;pointer-events:none}
-@keyframes annSpin{to{transform:translate(-50%,-50%) rotate(360deg)}}
-.ann-spark{position:absolute;bottom:-2vh;width:7px;height:7px;border-radius:50%;background:#ffd98a;box-shadow:0 0 12px 3px rgba(255,201,104,.75);opacity:0;pointer-events:none;animation:annRise 3.8s linear infinite}
-@keyframes annRise{0%{transform:translate(0,0);opacity:0}12%{opacity:1}85%{opacity:.9}100%{transform:translate(3vw,-108vh);opacity:0}}
+.ann-glow{position:absolute;width:120vmax;height:120vmax;left:50%;top:46%;transform:translate(-50%,-50%);background:radial-gradient(circle,rgba(96,165,250,.16),transparent 42%);animation:annGlow 5s ease-in-out infinite;pointer-events:none}
+@keyframes annGlow{0%,100%{opacity:.55;transform:translate(-50%,-50%) scale(1)}50%{opacity:1;transform:translate(-50%,-50%) scale(1.06)}}
+.ann-page{position:absolute;top:-18vh;width:92px;height:124px;border-radius:3px;background-color:#e9eef7;background-image:repeating-linear-gradient(rgba(120,140,175,.55) 0 3px,transparent 3px 9px);box-shadow:0 10px 24px rgba(0,0,0,.45);opacity:.92;pointer-events:none;animation:annPageFall linear infinite}
+.ann-page::before{content:"";position:absolute;left:8px;right:8px;top:8px;height:14px;background:#16305e;border-radius:2px}
+.ann-page::after{content:"";position:absolute;left:8px;top:28px;width:52px;height:8px;background:#3b82f6;border-radius:2px}
+@keyframes annPageFall{0%{transform:translate(0,0) rotate(-7deg)}50%{transform:translate(1.5vw,52vh) rotate(6deg)}100%{transform:translate(-1vw,118vh) rotate(-4deg)}}
 .ann-stage{position:relative;display:flex;align-items:flex-end;gap:clamp(12px,4vw,44px);max-width:min(1060px,94vw);padding:0 12px}
-.ann-victor{height:min(80vh,640px);width:auto;filter:drop-shadow(0 18px 34px rgba(0,0,0,.65)) drop-shadow(0 0 26px rgba(255,201,104,.30));animation:annVictorIn .55s cubic-bezier(.2,.9,.3,1.25) both}
-@keyframes annVictorIn{from{opacity:0;transform:scale(.92) translateY(16px)}to{opacity:1;transform:none}}
-.ann-card{background:linear-gradient(160deg,rgba(32,21,4,.93),rgba(11,7,2,.95));border:1px solid rgba(255,201,104,.60);border-radius:20px;box-shadow:0 0 0 1px rgba(255,201,104,.15),0 30px 80px rgba(0,0,0,.6),0 0 44px rgba(255,201,104,.20);padding:clamp(18px,3.4vw,34px);max-width:500px;animation:annCardIn .45s .08s cubic-bezier(.2,.9,.3,1.2) both}
-@keyframes annCardIn{from{opacity:0;transform:translateY(22px) scale(.96)}to{opacity:1;transform:none}}
-.ann-eyebrow{margin:0 0 8px;font-family:var(--font-display);font-size:12px;letter-spacing:.34em;text-transform:uppercase;color:#ffc968}
-.ann-title{margin:0;font-family:var(--font-display);font-size:clamp(24px,4.4vw,38px);line-height:1.15;color:var(--ink)}
-.ann-body{margin:12px 0 0;color:var(--ink-soft);font-size:clamp(15px,2.2vw,18px);line-height:1.55;white-space:pre-line}
-.ann-by{margin:16px 0 0;padding-top:14px;border-top:1px solid rgba(255,201,104,.30);font-family:var(--font-display);font-size:13px;letter-spacing:.16em;text-transform:uppercase;color:#ffd98a}
+.ann-victor{height:min(80vh,640px);width:auto;filter:drop-shadow(0 18px 34px rgba(0,0,0,.65)) drop-shadow(0 0 26px rgba(96,165,250,.35));animation:annVictorIn .55s cubic-bezier(.2,.9,.3,1.2) both}
+@keyframes annVictorIn{from{opacity:0;transform:translateY(34px)}to{opacity:1;transform:none}}
+.ann-card{background:linear-gradient(165deg,rgba(13,28,58,.96),rgba(4,10,24,.97));border:1px solid rgba(96,165,250,.65);border-radius:10px;box-shadow:0 0 0 1px rgba(147,197,253,.18),0 30px 80px rgba(0,0,0,.65),0 0 44px rgba(59,130,246,.28);padding:clamp(18px,3.4vw,34px);max-width:500px;animation:annStamp .5s cubic-bezier(.2,1.4,.4,1) both}
+@keyframes annStamp{0%{opacity:0;transform:scale(1.18) rotate(-2.5deg)}55%{opacity:1;transform:scale(.985) rotate(.4deg)}100%{opacity:1;transform:scale(1) rotate(0)}}
+.ann-eyebrow{margin:0 0 8px;font-family:var(--font-display);font-size:12px;letter-spacing:.34em;text-transform:uppercase;color:#7db3ff}
+.ann-title{margin:0;font-family:Georgia,'Times New Roman',serif;font-size:clamp(26px,4.6vw,40px);line-height:1.12;color:#f2f7ff}
+.ann-body{margin:12px 0 0;color:#c7d7f2;font-size:clamp(15px,2.2vw,18px);line-height:1.55;white-space:pre-line}
+.ann-by{margin:16px 0 0;padding-top:14px;border-top:1px solid rgba(125,179,255,.35);font-family:var(--font-display);font-size:13px;letter-spacing:.16em;text-transform:uppercase;color:#9cc4ff}
 .ann-hint{margin:16px 0 0;font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--dim)}
-@media (max-width:680px){.ann-stage{flex-direction:column;align-items:center;gap:6px}.ann-victor{height:min(44vh,380px)}.ann-card{max-width:92vw;text-align:center}}
-@media (prefers-reduced-motion:reduce){.ann-rays,.ann-spark{animation:none;opacity:.25}.ann-victor,.ann-card{animation:none}}
+.ann-ticker{position:absolute;left:0;right:0;bottom:0;height:44px;display:flex;align-items:center;overflow:hidden;background:linear-gradient(90deg,#0b1e42,#123063,#0b1e42);border-top:1px solid rgba(125,179,255,.5);transition:transform .48s ease;pointer-events:none}
+.ann-ticker-track{display:flex;white-space:nowrap;animation:annTicker 24s linear infinite;font-family:var(--font-display);font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:#bcd7ff}
+.ann-ticker-track span{padding-right:56px}
+@keyframes annTicker{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+/* Closing choreography: the front page folds away, Victor bows out, the
+   loose pages burst upward and the ticker slides off — then the node goes. */
+.ann-overlay.leaving .ann-card{animation:annFold .48s ease-in both}
+@keyframes annFold{0%{opacity:1;transform:none}100%{opacity:0;transform:perspective(900px) rotateX(58deg) translateY(34px) scale(.94)}}
+.ann-overlay.leaving .ann-victor{animation:annVictorOut .48s ease-in both}
+@keyframes annVictorOut{to{opacity:0;transform:translateY(46px)}}
+.ann-overlay.leaving .ann-page{animation:annPageBurst .48s ease-out both}
+@keyframes annPageBurst{0%{opacity:.95}100%{opacity:0;transform:translate(var(--dx,0px),-16vh) rotate(38deg)}}
+.ann-overlay.leaving .ann-ticker{transform:translateY(100%)}
+@media (max-width:680px){.ann-stage{flex-direction:column;align-items:center;gap:6px}.ann-victor{height:min(44vh,380px)}.ann-card{max-width:92vw;text-align:center}.ann-page{width:64px;height:88px}}
+@media (prefers-reduced-motion:reduce){.ann-glow,.ann-page,.ann-ticker-track,.ann-card,.ann-victor{animation:none}.ann-page{opacity:.35}}
