@@ -55,6 +55,7 @@ See **[docs/DESIGN.md](docs/DESIGN.md)** for tokens, page architecture, asset we
 Three elegant hosts greet players as big transparent characters standing at the corner beside a speech bubble (outside the page content, so no section ever moves; there are no host control buttons). **Tapping the character** earns a tap-only reaction — and **double-tapping** reveals her secret line, which appears nowhere else. **Tapping her bubble** (anywhere but a link) sends her off for that section with a little goodbye wave. Each host also has a signature entrance animation.
 
 - **Aanya** (Russian admin host in a glamorous black evening gown) — the welcome host on **Home**, Community and your Dashboard ("Welcome, Sir" for guests, your first name when signed in).
+- **Sign-in doorway.** On `/login` and `/signup`, Aanya waits in a striking black satin evening gown with her own doorway lines and tips (the "Sign up free" nudge hides there — she **is** the welcome), and the footer sticker cards show all three hosts in brand-new glamorous evening looks made for the doorway: Aanya in black satin, Zara in a crimson sequin gown and Meera in emerald satin.
 - **Zara** — the **Tournament Arena** host: she appears when a visitor clicks Tournaments or any tournament page.
 - **Meera** (Italian) — **SquadLink** and the **Hall of Fame** (rankings) host, and the voice on other public pages.
 
@@ -88,7 +89,7 @@ Reproduce the numbers with `npm run bench` (400 users, 150 tournaments, ~10.8k r
 
 ## Quality & deployment
 
-Run `npm run lint` for syntax checks across the server, `lib/`, client script, seeder and tests, and `npm test` for 109 checks across 17 files, including HTTP/SQLite/Postgres (PGlite) integration, end-to-end admin-superset hosting, tournament, career and SquadLink workflows, and browser/server loading-deadline regressions. The redesign was additionally verified in Chromium across 320–1920px with 99 overflow/accessibility audits, real player/organizer/admin workflows, room-secrecy checks, and zero console errors (details in `docs/DESIGN.md`). For durable Vercel deployment, apply the Postgres migration chain through `202612110004_admin_superset.sql` **before** deploying code; see [Supabase deployment](docs/SUPABASE.md) and [delivery notes](docs/DELIVERY.md).
+Run `npm run lint` for syntax checks across the server, `lib/`, client script, seeder and tests, and `npm test` for 110 checks across 17 files, including HTTP/SQLite/Postgres (PGlite) integration, end-to-end admin-superset hosting, tournament, career and SquadLink workflows, and browser/server loading-deadline regressions. The redesign was additionally verified in Chromium across 320–1920px with 99 overflow/accessibility audits, real player/organizer/admin workflows, room-secrecy checks, and zero console errors (details in `docs/DESIGN.md`). For durable Vercel deployment, apply the Postgres migration chain through `202612110004_admin_superset.sql` **before** deploying code; see [Supabase deployment](docs/SUPABASE.md) and [delivery notes](docs/DELIVERY.md).
 
 ## Official In-Game Event Posters
 

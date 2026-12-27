@@ -198,7 +198,7 @@ function layout(path,u,body,{baseUrl}){
   <nav class="footer-col" aria-label="Compete"><h2>Compete</h2><a href="/signup">Create free account</a><a href="/organizer">Host a tournament</a><a href="/dashboard">Player dashboard</a><a href="/info/contact">Report an issue</a></nav>
   <nav class="footer-col" aria-label="Company"><h2>Network</h2>${[['about','Our story'],['toolkit','Competitor Toolkit'],['guidelines','Fair play code'],['privacy','Privacy'],['terms','Terms of arena']].map(([p,l])=>`<a href="/info/${p}">${l}</a>`).join('')}</nav>
  </div>
- ${arenaHostStickers({esc,version})}
+ ${arenaHostStickers({esc,version,path})}
  <div class="footer-wordmark" aria-hidden="true">BLAZEZONE<span>X</span></div>
  <div class="footer-base"><span>© ${new Date().getFullYear()} BlazeZoneX · Made for India’s boldest</span><span>Independent gaming community · Not affiliated with Garena</span></div>
 </footer>

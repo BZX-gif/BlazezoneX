@@ -126,7 +126,8 @@
   function arenaHostContext(pathname) {
     var clean = String(pathname || '/').split('?')[0].split('#')[0] || '/';
     if (clean.length > 1 && clean.charAt(clean.length - 1) === '/') clean = clean.slice(0, -1);
-    if (/^\/(admin|organizer|login|signup)(\/|$)/.test(clean)) return { context: 'hidden', hostId: 'aanya', hidden: true };
+    if (/^\/(admin|organizer)(\/|$)/.test(clean)) return { context: 'hidden', hostId: 'aanya', hidden: true };
+    if (/^\/(login|signup)(\/|$)/.test(clean)) return { context: 'auth', hostId: 'aanya' };
     if (clean === '/') return { context: 'home', hostId: 'aanya' };
     if (clean.indexOf('/tournaments/') === 0) return { context: 'tournament', hostId: 'zara' };
     if (clean === '/tournaments') return { context: 'tournaments', hostId: 'zara' };
@@ -470,7 +471,7 @@
     var photo = dock.querySelector('[data-host-photo]');
     var lineEl = dock.querySelector('[data-host-line]');
     if (photo) {
-      var shown = arenaHostSeasonal(host, arenaHostNow()) || host;
+      var shown = (context === 'auth' && host.auth ? host.auth : null) || arenaHostSeasonal(host, arenaHostNow()) || host;
       var version = data.versions && data.versions[shown.image];
       photo.setAttribute('src', '/' + shown.image + (version ? '?v=' + version : ''));
       if (shown.width) photo.setAttribute('width', shown.width);
@@ -482,7 +483,7 @@
     var charBtn = dock.querySelector('[data-host-tap]');
     if (charBtn) charBtn.setAttribute('aria-label', 'Get a reaction from ' + host.name);
     var cta = dock.querySelector('[data-host-cta]');
-    if (cta) cta.hidden = !!name;
+    if (cta) cta.hidden = !!name || context === 'auth';
     if (lineEl && fresh) {
       clearTimeout(arenaHostState.chatTimer);
       var msg = null;
