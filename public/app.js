@@ -1546,3 +1546,87 @@
     }
   });
 })();
+
+/* ----- Victor Kane: the full-screen ban notice -----
+   An admin ban takes over every screen: full-screen red lightning, Victor in
+   his black suit, and the banned account's name. Notices live server-side
+   (one pruned row per ban); this browser remembers the last notice id it
+   showed, so each ban is seen exactly once — live via polling, or on the
+   next visit for anyone who was offline. The overlay node is removed the
+   moment it dismisses: screen space freed, nothing left behind. */
+(function initBanEnforcer(){
+ var KEY='bzxBanSeen',CHECK_MS=20000;
+ function storedSeen(){try{var v=window.localStorage.getItem(KEY);return v===null?null:Math.max(0,parseInt(v,10)||0);}catch(e){return 0;}}
+ function markSeen(id){try{window.localStorage.setItem(KEY,String(id));}catch(e){}}
+ var cursor=storedSeen(),firstVisit=cursor===null;
+ var queue=[],pending={},showing=false;
+ function preloadVictor(){var img=new Image();img.src='/host-victor.png';}
+ function svgBolt(cls,d){
+  var s=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  s.setAttribute('class','ban-bolt '+cls);s.setAttribute('viewBox','0 0 60 120');s.setAttribute('aria-hidden','true');
+  var p=document.createElementNS('http://www.w3.org/2000/svg','path');p.setAttribute('d',d);s.appendChild(p);return s;
+ }
+ function showNotice(n){
+  var root=document.createElement('div');
+  root.className='ban-overlay';root.setAttribute('role','alertdialog');root.setAttribute('aria-modal','true');
+  root.setAttribute('aria-label','Ban notice: '+n.name+' has been banned');
+  root.appendChild(svgBolt('ban-bolt-a','M34 0 L19 50 L31 50 L12 100 L47 56 L33 56 L51 0 Z'));
+  root.appendChild(svgBolt('ban-bolt-b','M29 0 L15 54 L27 54 L9 106 L45 60 L30 60 L47 0 Z'));
+  root.appendChild(svgBolt('ban-bolt-c','M35 0 L21 46 L32 46 L14 92 L48 52 L34 52 L52 0 Z'));
+  var stage=document.createElement('div');stage.className='ban-stage';
+  var img=document.createElement('img');img.className='ban-victor';img.src='/host-victor.png';img.alt='Victor Kane, the Arena Enforcer, in a black suit with his arms crossed';stage.appendChild(img);
+  var card=document.createElement('div');card.className='ban-card';
+  var eyebrow=document.createElement('p');eyebrow.className='ban-eyebrow';eyebrow.textContent='Ban notice';card.appendChild(eyebrow);
+  var title=document.createElement('h2');title.className='ban-title';
+  var nm=document.createElement('span');nm.className='ban-name';nm.textContent=n.name;title.appendChild(nm);
+  title.appendChild(document.createTextNode(' has been banned'));card.appendChild(title);
+  if(n.handle){var hd=document.createElement('p');hd.className='ban-handle';hd.textContent='@'+n.handle+' - BlazeZoneX account closed by admin order';card.appendChild(hd);}
+  if(n.reason){var rs=document.createElement('p');rs.className='ban-reason';rs.textContent='Reason: '+n.reason;card.appendChild(rs);}
+  var by=document.createElement('p');by.className='ban-by';by.textContent='By order of Victor Kane, Arena Enforcer';card.appendChild(by);
+  var line=document.createElement('p');line.className='ban-line';line.textContent='\u201C'+n.line+'\u201D';card.appendChild(line);
+  var hint=document.createElement('p');hint.className='ban-hint';hint.textContent='Tap anywhere to dismiss';card.appendChild(hint);
+  stage.appendChild(card);root.appendChild(stage);
+  document.body.appendChild(root);
+  var gone=false,timer=null;
+  function dismiss(){
+   if(gone)return;gone=true;clearTimeout(timer);
+   document.removeEventListener('keydown',onKey,true);
+   delete pending[n.id];
+   if(cursor===null||n.id>cursor){cursor=n.id;markSeen(cursor);}
+   root.classList.add('leaving');
+   setTimeout(function(){root.remove();showing=false;next();},320);
+  }
+  function onKey(e){if(e.key==='Escape')dismiss();}
+  root.addEventListener('click',dismiss);
+  document.addEventListener('keydown',onKey,true);
+  timer=setTimeout(dismiss,7000);
+  showing=true;
+ }
+ function next(){if(showing)return;var n=queue.shift();if(n)showNotice(n);}
+ function enqueue(list){
+  if(!list.length)return;
+  if(firstVisit){
+   /* Brand-new browser: show only the latest ban once, then remember it —
+      a first-time visitor never gets a queue of old history. */
+   var last=list[list.length-1];cursor=last.id;markSeen(last.id);firstVisit=false;
+   pending[last.id]=1;queue.push(last);next();return;
+  }
+  list.forEach(function(n){if(!pending[n.id]){pending[n.id]=1;queue.push(n);}});
+  next();
+ }
+ function check(){
+  if(typeof fetch!=='function')return;
+  var after=firstVisit?0:(cursor||0);
+  try{
+   fetch('/api/ban-notices?after='+after).then(function(r){return r.ok?r.json():null;}).then(function(res){
+    if(!res||!Array.isArray(res.notices)||!res.notices.length)return;
+    var fresh=res.notices.filter(function(n){return !pending[n.id]&&(firstVisit||cursor===null||n.id>cursor);});
+    enqueue(fresh);
+   }).catch(function(){});
+  }catch(e){/* offline or old browser: try again on the next tick */}
+ }
+ check();
+ setInterval(check,CHECK_MS);
+ document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible')check();});
+ if(window.requestIdleCallback)window.requestIdleCallback(preloadVictor,{timeout:4000});else setTimeout(preloadVictor,2500);
+})();

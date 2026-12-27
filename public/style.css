@@ -1763,3 +1763,30 @@ body.theme-intelligence{background:#09090a;color:#f5f5f5}body.theme-intelligence
 .host-sticker.sticker-secret[hidden]{display:none}
 @media(prefers-reduced-motion:reduce){.arena-host.is-showing .arena-host-stage,.arena-host.is-showing .arena-host-bubble,.arena-host-char{animation:none}.arena-host.is-showing .arena-host-stage[data-host-accent],.arena-host.is-leaving .arena-host-stage,.arena-host.is-leaving .arena-host-photo{animation:none}.arena-host-photo,.arena-host-cta{transition:none}}
 @media print{.arena-host{display:none!important}}
+
+/* Victor Kane ban notice: full-screen red-lightning takeover on every admin ban. */
+.ban-overlay{position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;overflow:hidden;cursor:pointer;background:radial-gradient(ellipse 90% 70% at 50% 42%,rgba(255,43,62,.30),transparent 65%),radial-gradient(ellipse at center,rgba(64,4,10,.88),rgba(8,0,2,.96) 78%);animation:banIn .28s ease both}
+.ban-overlay::before{content:"";position:absolute;inset:0;background:#ff2b3e;opacity:0;animation:banFlash 3.1s linear infinite;pointer-events:none}
+.ban-overlay.leaving{animation:none;opacity:0;transition:opacity .3s ease}
+@keyframes banIn{from{opacity:0}to{opacity:1}}
+@keyframes banFlash{0%,100%{opacity:0}5%{opacity:.14}8%{opacity:0}41%{opacity:.09}44%{opacity:0}73%{opacity:.11}76%{opacity:0}}
+.ban-bolt{position:absolute;fill:#ff3548;filter:drop-shadow(0 0 14px rgba(255,53,72,.95)) drop-shadow(0 0 40px rgba(255,53,72,.5));opacity:0;pointer-events:none;animation:banFlicker 3.1s linear infinite}
+.ban-bolt-a{left:5%;top:-3%;height:48vh;animation-delay:.15s}
+.ban-bolt-b{right:7%;top:4%;height:40vh;animation-delay:1.05s;animation-duration:3.9s}
+.ban-bolt-c{left:44%;bottom:-6%;height:36vh;animation-delay:2s;animation-duration:4.6s}
+@keyframes banFlicker{0%,100%{opacity:0}4%{opacity:1}7%{opacity:.12}11%{opacity:.85}15%{opacity:0}39%{opacity:0}42%{opacity:.65}45%{opacity:0}71%{opacity:0}74%{opacity:.8}77%{opacity:0}}
+.ban-stage{position:relative;display:flex;align-items:flex-end;gap:clamp(12px,4vw,44px);max-width:min(1060px,94vw);padding:0 12px}
+.ban-victor{height:min(80vh,640px);width:auto;filter:drop-shadow(0 18px 34px rgba(0,0,0,.65)) drop-shadow(0 0 26px rgba(255,43,62,.35));animation:banVictorIn .5s cubic-bezier(.2,.9,.3,1.2) both}
+@keyframes banVictorIn{from{opacity:0;transform:translateY(26px)}to{opacity:1;transform:none}}
+.ban-card{background:linear-gradient(160deg,rgba(24,6,10,.92),rgba(10,2,4,.94));border:1px solid rgba(255,70,88,.55);border-radius:20px;box-shadow:0 0 0 1px rgba(255,70,88,.15),0 30px 80px rgba(0,0,0,.6),0 0 44px rgba(255,43,62,.22);padding:clamp(18px,3.4vw,34px);max-width:480px;animation:banCardIn .4s .08s cubic-bezier(.2,.9,.3,1.15) both}
+@keyframes banCardIn{from{opacity:0;transform:translateY(18px) scale(.97)}to{opacity:1;transform:none}}
+.ban-eyebrow{margin:0 0 8px;font-family:var(--font-display);font-size:12px;letter-spacing:.34em;text-transform:uppercase;color:#ff6b7a}
+.ban-title{margin:0;font-family:var(--font-display);font-size:clamp(24px,4.4vw,38px);line-height:1.12;color:var(--ink)}
+.ban-name{color:#ff4356}
+.ban-handle{margin:10px 0 0;color:var(--ink-soft);font-size:14px}
+.ban-reason{margin:8px 0 0;color:var(--muted);font-size:14px}
+.ban-by{margin:16px 0 0;padding-top:14px;border-top:1px solid rgba(255,70,88,.28);font-family:var(--font-display);font-size:13px;letter-spacing:.16em;text-transform:uppercase;color:#ffb3bc}
+.ban-line{margin:10px 0 0;font-style:italic;color:var(--ink-soft);font-size:clamp(15px,2.2vw,18px);line-height:1.5}
+.ban-hint{margin:16px 0 0;font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--dim)}
+@media (max-width:680px){.ban-stage{flex-direction:column;align-items:center;gap:6px}.ban-victor{height:min(44vh,380px)}.ban-card{max-width:92vw;text-align:center}.ban-bolt-a{left:2%}.ban-bolt-b{right:2%}}
+@media (prefers-reduced-motion:reduce){.ban-bolt,.ban-overlay::before{animation:none;opacity:.3}.ban-victor,.ban-card{animation:none}}

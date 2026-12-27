@@ -21,6 +21,7 @@ import {calendarFile,cleanQuery,downloadName,parseSheetImport,rankingsCsv,roster
 import {makeToolkitViews} from './lib/toolkit-views.mjs';
 import {hasOrganizerAccess,hasPlayerAccess,hasStaffAccess,playerRoleSql} from './lib/access.mjs';
 import {arenaHostMarkup,arenaHostStickers,HOST_POLL,pollResultLine} from './lib/arena-hosts.mjs';
+import {BAN_ENFORCER,banLineFor} from './lib/ban-enforcer.mjs';
 const derive=promisify(scrypt),gzipAsync=promisify(gzipCb),brotliAsync=promisify(brotliCb), now=Date.now, id=randomUUID;
 const esc=(s='')=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uidLink=(uid,label='UID')=>{
@@ -403,6 +404,14 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
     let anniversary=0;const born=me&&me.created?new Date(me.created):null;
     if(born){const today=new Date();if(born.getMonth()===today.getMonth()&&born.getDate()===today.getDate()){const yrs=today.getFullYear()-born.getFullYear();if(yrs>=1)anniversary=yrs;}}
     return sendJsonHost(200,{points,gap,rank,joins:Number(joinsRow?.c)||0,wins,slots,anniversary});
+   }
+   /* Victor Kane's ban notices: every screen polls this (and once on load)
+      so a fresh ban takes over every open tab, and players who were offline
+      catch up exactly once — each browser remembers the last id it showed. */
+   if(path==='/api/ban-notices'&&req.method==='GET'){
+    const after=Math.max(0,parseInt(url.searchParams.get('after')||'0',10)||0);
+    const rows=await all('SELECT id,name,handle,reason,created FROM ban_notices WHERE id>? ORDER BY id ASC LIMIT 10',after);
+    return sendJsonHost(200,{enforcer:{name:BAN_ENFORCER.name,role:BAN_ENFORCER.role,image:BAN_ENFORCER.image,alt:BAN_ENFORCER.alt},notices:rows.map(r=>({id:Number(r.id),name:String(r.name||''),handle:String(r.handle||''),reason:String(r.reason||''),created:Number(r.created)||0,line:banLineFor(r)}))});
    }
    if(path==='/api/host-poll'){
     if(req.method==='GET'){const s=await pollState();return sendJsonHost(200,{...s,line:s.mine!=null&&HOST_POLL.options[s.mine]?pollResultLine(s.counts,s.mine,{name:u?u.name:''}):null});}

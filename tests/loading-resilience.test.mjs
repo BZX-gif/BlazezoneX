@@ -38,7 +38,14 @@ function browser(html,url,options={}){
   // intent/debounce timers and 1s countdown logic intact for the tests.
   w.setTimeout=(fn,ms,...args)=>realSetTimeout(fn,ms>=1000?10:ms,...args);
  }
- if(options.fetchImpl)w.fetch=options.fetchImpl;
+ if(options.fetchImpl){
+  const impl=options.fetchImpl;
+  /* Victor's ban-notice poll is background chrome, not part of the deadline
+     flows under test — answer it here so call/signal counts stay exact. */
+  w.fetch=(url,opts)=>String(url).includes('/api/ban-notices')
+   ?Promise.resolve({ok:true,json:async()=>({enforcer:{name:'Victor Kane',role:'Arena Enforcer',image:'host-victor.png',alt:''},notices:[]})})
+   :impl(url,opts);
+ }
  w.eval(script);
  return {w,dom,errors};
 }
