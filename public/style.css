@@ -1669,38 +1669,29 @@ body.theme-intelligence{background:#09090a;color:#f5f5f5}body.theme-intelligence
  html:not(.js) .site-nav a .ic{display:block;width:17px;height:17px}
 }
 
-/* Arena hosts — Aanya, Zara & Meera greet in context (dock sits outside <main>,
-   so no page section ever moves; dismissible, and hidden on workspace pages). */
-.arena-host{position:fixed;right:18px;bottom:18px;z-index:90;width:min(394px,calc(100vw - 36px));pointer-events:none}
-.arena-host-card{--host-accent:var(--violet);pointer-events:auto;display:flex;gap:13px;padding:12px;border-radius:18px;border:1px solid var(--line-bright);background:linear-gradient(160deg,rgba(19,26,45,.96),rgba(10,14,27,.94));box-shadow:var(--shadow);backdrop-filter:blur(18px) saturate(150%)}
-.arena-host-card[data-host-accent="zara"]{--host-accent:var(--gold)}
-.arena-host-card[data-host-accent="meera"]{--host-accent:var(--cyan)}
-.arena-host.is-showing .arena-host-card{animation:arena-host-in .45s var(--ease)}
-@keyframes arena-host-in{from{opacity:0;transform:translateY(14px) scale(.98)}to{opacity:1;transform:none}}
-.arena-host-photo{flex:0 0 auto;align-self:flex-end;width:118px;height:188px;margin:0 0 -6px -2px;object-fit:contain;object-position:50% 100%;background:radial-gradient(62% 56% at 50% 80%,rgba(255,255,255,.13),transparent 72%);filter:drop-shadow(0 12px 16px rgba(0,0,0,.5))}
-.arena-host-copy{min-width:0;flex:1}
-.arena-host-role{margin:2px 0 1px;color:var(--host-accent);font-size:9.5px;font-weight:750;letter-spacing:.17em;text-transform:uppercase;line-height:1.4}
-.arena-host-name{margin:0 0 4px;font-family:var(--font-display);font-size:19px;font-weight:650;letter-spacing:-.02em;line-height:1.1}
-.arena-host-line{margin:0 0 9px;color:var(--ink-soft);font-size:12.5px;line-height:1.55}
-.arena-host-actions{display:flex;gap:7px;flex-wrap:wrap}
-.arena-host-btn{min-height:34px;padding:7px 12px;font-size:11.5px;font-weight:700;border-radius:9px;border:1px solid var(--line-bright);background:rgba(255,255,255,.055);color:var(--ink-soft);transition:transform .2s var(--ease),border-color .2s,color .2s,background .2s}
-.arena-host-btn:hover{transform:translateY(-1px);border-color:var(--host-accent);color:var(--ink);background:rgba(255,255,255,.09)}
-.arena-host-btn[data-host-next]{color:#0a0e14;background:var(--host-accent);border-color:var(--host-accent)}
-.arena-host-btn[data-host-next]:hover{color:#0a0e14;filter:brightness(1.08)}
-.arena-host-switch{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
-.arena-host-switch button{min-height:30px;padding:5px 4px;font-size:11px;font-weight:650;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--muted);transition:color .2s,border-color .2s,background .2s}
-.arena-host-switch button:hover{color:var(--ink);border-color:var(--line-bright)}
-.arena-host-switch button[aria-pressed="true"]{color:var(--host-accent);border-color:var(--host-accent);background:rgba(255,255,255,.05)}
-html:not(.js) .arena-host-actions,html:not(.js) .arena-host-switch{display:none}
-.arena-host-reopen{position:fixed;right:18px;bottom:18px;z-index:90;min-height:38px;padding:8px 15px;font-size:12px;font-weight:700;border-radius:999px;border:1px solid var(--line-bright);background:rgba(13,18,33,.92);color:var(--ink-soft);box-shadow:0 12px 34px rgba(0,0,0,.35);backdrop-filter:blur(12px)}
-.arena-host-reopen:hover{color:var(--ink);border-color:var(--volt)}
+/* Arena hosts — big transparent characters with a speech bubble (dock sits
+   outside <main>, so no page section ever moves; click the character to
+   dismiss; hidden on workspace pages; no host controls). */
+.arena-host{position:fixed;right:14px;bottom:0;z-index:90;width:min(440px,calc(100vw - 24px));pointer-events:none}
+.arena-host-stage{--host-accent:var(--violet);display:flex;align-items:flex-end;pointer-events:none}
+.arena-host-stage[data-host-accent="zara"]{--host-accent:var(--gold)}
+.arena-host-stage[data-host-accent="meera"]{--host-accent:var(--cyan)}
+.arena-host.is-showing .arena-host-stage{animation:arena-host-in .5s var(--ease)}
+@keyframes arena-host-in{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+.arena-host-char{pointer-events:auto;flex:0 0 auto;display:block;padding:0;border:0;background:none;cursor:pointer}
+.arena-host-photo{display:block;width:auto;height:308px;max-width:190px;object-fit:contain;object-position:50% 100%;filter:drop-shadow(0 14px 20px rgba(0,0,0,.55));transition:transform .25s var(--ease)}
+.arena-host-char:hover .arena-host-photo{transform:translateY(-3px)}
+.arena-host-bubble{pointer-events:auto;position:relative;flex:1;min-width:0;margin:0 4px 52px -26px;padding:13px 15px 12px;border-radius:16px;border:1px solid var(--line-bright);background:linear-gradient(160deg,rgba(19,26,45,.95),rgba(10,14,27,.93));box-shadow:var(--shadow);backdrop-filter:blur(18px) saturate(150%)}
+.arena-host-bubble::after{content:"";position:absolute;left:-7px;bottom:26px;width:14px;height:14px;transform:rotate(45deg);background:rgba(13,18,33,.95);border-left:1px solid var(--line-bright);border-bottom:1px solid var(--line-bright)}
+.arena-host-role{margin:0 0 4px;color:var(--host-accent);font-size:9.5px;font-weight:750;letter-spacing:.17em;text-transform:uppercase;line-height:1.4}
+.arena-host-line{margin:0;color:var(--ink-soft);font-size:13px;line-height:1.55}
+.arena-host-cta{display:inline-flex;align-items:center;min-height:34px;margin-top:10px;padding:7px 14px;font-size:12px;font-weight:750;border-radius:10px;background:var(--host-accent);color:#0a0e14;transition:transform .2s var(--ease),filter .2s}
+.arena-host-cta:hover{transform:translateY(-1px);filter:brightness(1.08)}
 @media(max-width:640px){
- .arena-host{left:12px;right:12px;bottom:12px;width:auto}
- .arena-host-card{padding:10px;gap:10px;border-radius:15px}
- .arena-host-photo{width:78px;height:134px;margin-bottom:-4px}
- .arena-host-name{font-size:16px}
- .arena-host-line{font-size:12px;margin-bottom:7px}
- .arena-host-reopen{right:12px;bottom:12px}
+ .arena-host{right:8px;bottom:0;width:min(360px,calc(100vw - 16px))}
+ .arena-host-photo{height:218px;max-width:132px}
+ .arena-host-bubble{margin:0 2px 38px -18px;padding:11px 12px 10px}
+ .arena-host-line{font-size:12px}
 }
-@media(prefers-reduced-motion:reduce){.arena-host.is-showing .arena-host-card{animation:none}.arena-host-btn{transition:none}}
-@media print{.arena-host,.arena-host-reopen{display:none!important}}
+@media(prefers-reduced-motion:reduce){.arena-host.is-showing .arena-host-stage{animation:none}.arena-host-photo,.arena-host-cta{transition:none}}
+@media print{.arena-host{display:none!important}}

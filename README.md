@@ -52,13 +52,13 @@ See **[docs/DESIGN.md](docs/DESIGN.md)** for tokens, page architecture, asset we
 
 ## Arena hosts
 
-Three elegant hosts greet players in a small dismissible dock (bottom-right, outside the page content, so no section ever moves):
+Three elegant hosts greet players as big transparent characters standing at the corner beside a speech bubble (outside the page content, so no section ever moves; there are no host controls — click the character and she disappears for that section):
 
-- **Aanya** — the welcome host on **Home**, Community and your Dashboard ("Welcome, Sir" for guests, your first name when signed in).
-- **Zara** — the **Tournament Arena** host: she appears when a visitor opens Tournaments or any tournament page.
-- **Meera** — **SquadLink** and the **Hall of Fame** (rankings) host, and the voice on other public pages.
+- **Aanya** (Russian, platinum-blonde) — the welcome host on **Home**, Community and your Dashboard ("Welcome, Sir" for guests, your first name when signed in).
+- **Zara** — the **Tournament Arena** host: she appears when a visitor clicks Tournaments or any tournament page.
+- **Meera** (Italian) — **SquadLink** and the **Hall of Fame** (rankings) host, and the voice on other public pages.
 
-Every appearance deals a **different random line** — re-entering a page, re-tapping its nav section, or pressing **"Another word"** never repeats the line on screen. Visitors can meet any host via the name pills (Aanya / Zara / Meera), **Hide** a host for that section (a small "Meet …" pill brings her back), and the dock stays off the admin, organizer and auth workspaces. Host data lives in `lib/arena-hosts.mjs` (the single source for the server render and the client script, embedded once in the dock — no extra requests); the hosts are stylized illustrated game characters (not real people) on transparent backgrounds — lazy-loaded PNG cut-outs with no backdrop (`host-aanya.png`, `host-zara.png`, `host-meera.png`, 54–63 KB each). Lines welcome and encourage fair play only — they never invent prizes, activity or results. Covered by `tests/arena-hosts.test.mjs` (SSR mapping, fresh-line logic, SPA greeting, hide/reopen, accessibility structure).
+Every appearance deals a **different random line** — re-entering a page or re-tapping its nav section never repeats the line on screen. **Guests** are invited to sign up or log in, with a **Sign up free** button right in the host's bubble (and the button disappears once signed in); signed-in players instead sometimes hear playful, admiring `flirty` welcome lines alongside the regular ones. The dock stays off the admin, organizer and auth workspaces. Host data lives in `lib/arena-hosts.mjs` (the single source for the server render and the client script, embedded once in the dock — no extra requests); the hosts are stylized illustrated game characters (not real people) on transparent backgrounds — lazy-loaded PNG cut-outs with no backdrop (`host-aanya.png`, `host-zara.png`, `host-meera.png`, 55–63 KB each). Lines welcome and encourage fair play only — they never invent prizes, activity or results. Covered by `tests/arena-hosts.test.mjs` (SSR mapping, fresh-line logic, guest-vs-signed-in pools, SPA greeting, click-to-dismiss, accessibility structure).
 
 ## Performance
 

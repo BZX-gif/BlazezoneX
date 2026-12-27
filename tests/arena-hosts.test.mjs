@@ -21,6 +21,8 @@ test('hosts are three distinct women with lines for every context and small port
   for(const ctx of ['home','tournaments','tournament','squads','rankings','community','dashboard','other']){
    assert.ok(Array.isArray(host.lines[ctx])&&host.lines[ctx].length>=2,`${id}.${ctx} needs at least two lines`);
   }
+  assert.ok(host.flirty.length>=3&&host.flirty.every(l=>l.includes('{name}')),`${id} needs personalised flirty lines`);
+  assert.ok(host.guestLines.length>=2&&host.guestLines.some(l=>/sign up/i.test(l)),`${id} needs sign-up invite lines for guests`);
   const file=new URL(`../public/${host.image}`,import.meta.url);
   const size=statSync(file).size;
   assert.ok(size>10000&&size<200000,`${host.image} should be a web-sized cut-out (${size} bytes)`);
@@ -52,6 +54,21 @@ test('lines greet guests as Sir, use the first name when known, and never repeat
  const pool=new Set();
  for(let i=0;i<12;i++)pool.add(pickHostLine('zara','tournaments',{random:()=>i/12}));
  assert.ok(pool.size>=4,'random lines actually vary');
+
+ // Signed-in players sometimes hear playful flirty lines; guests never do —
+ // guests instead sometimes hear the sign-up invitation lines.
+ const filled=(host,who)=>new Set((who?host.flirty:host.guestLines).map(l=>fillHostLine(l,who)));
+ for(const id of HOST_IDS){
+  const host=ARENA_HOSTS[id];
+  const signed=new Set(),guest=new Set();
+  for(let i=0;i<40;i++){
+   signed.add(pickHostLine(id,'home',{name:'Aarav',random:()=>i/40}));
+   guest.add(pickHostLine(id,'home',{random:()=>i/40}));
+  }
+  assert.ok([...signed].some(l=>filled(host,'Aarav').has(l)),`${id}: signed-in welcomes include flirty lines`);
+  assert.ok([...guest].some(l=>filled(host,'').has(l)),`${id}: guest welcomes include sign-up invites`);
+  assert.ok(![...guest].some(l=>filled(host,'Aarav').has(l)&&!/Sir/.test(l)),`${id}: guests never get flirty lines`);
+ }
 });
 
 async function boot(t){
@@ -71,9 +88,12 @@ async function boot(t){
 const hostOf=html=>({
  context:html.match(/data-arena-host data-host-context="([^"]+)"/)?.[1],
  user:html.match(/data-host-user="([^"]*)"/)?.[1],
- name:html.match(/data-host-name>([^<]+)</)?.[1],
+ name:html.match(/data-host-role>([^<·]+)/)?.[1]?.trim(),
  line:html.match(/data-host-line>([^<]+)</)?.[1],
  photo:html.match(/data-host-photo src="([^"]+)"/)?.[1],
+ cta:/data-host-cta href="\/signup">/.test(html),
+ ctaHidden:/data-host-cta href="\/signup" hidden/.test(html),
+ controls:(html.match(/data-host-(next|hide|pick|show)/g)||[]).length,
  hidden:/data-arena-host[^>]* hidden/.test(html),
  docks:(html.match(/<aside class="arena-host"/g)||[]).length,
  h1:(html.match(/<h1[\s>]/g)||[]).length
@@ -86,6 +106,8 @@ test('SSR greets with the right host per page without disturbing the page itself
  assert.match(home.line,/Sir/,'guests are greeted warmly as Sir');
  assert.match(home.photo,/^\/host-aanya\.png\?v=[a-f0-9]{10}$/);
  assert.equal(home.docks,1);assert.equal(home.h1,1,'dock adds no second h1');
+ assert.equal(home.cta,true,'guests are offered the Sign up button');
+ assert.equal(home.controls,0,'no host control buttons are rendered');
 
  const arena=hostOf(await html('/tournaments'));
  assert.equal(arena.name,'Zara');assert.equal(arena.context,'tournaments');
@@ -111,6 +133,8 @@ test('SSR greets with the right host per page without disturbing the page itself
  const dash=hostOf(await html('/dashboard',fan.cookie));
  assert.equal(dash.user,'Aarav');
  assert.match(dash.line,/Aarav/);assert.doesNotMatch(dash.line,/,\s*Sir\./);
+ assert.equal(dash.ctaHidden,true,'signed-in players never see the Sign up button');
+ assert.equal(dash.cta,false);
 });
 
 test('host cut-outs are served as small immutable transparent PNGs',async t=>{
@@ -133,7 +157,7 @@ async function waitFor(fn,timeout=4000){
  assert.fail('Timed out waiting for browser state');
 }
 
-test('in the browser hosts greet fresh per page, never repeat, switch, hide and return',async t=>{
+test('in the browser hosts appear and speak with no buttons, invite guests to sign up, and vanish when clicked',async t=>{
  const {html,origin}=await boot(t);
  const errors=[],vc=new VirtualConsole();vc.on('jsdomError',e=>errors.push(e));
  const dom=new JSDOM(await html('/'),{url:origin+'/',runScripts:'outside-only',pretendToBeVisual:true,virtualConsole:vc});
@@ -142,40 +166,56 @@ test('in the browser hosts greet fresh per page, never repeat, switch, hide and 
  w.eval(script);t.after(()=>{w.close();assert.deepEqual(errors,[]);});
  const dock=()=>w.document.querySelector('[data-arena-host]');
  const line=()=>w.document.querySelector('[data-host-line]').textContent;
- const name=()=>w.document.querySelector('[data-host-name]').textContent;
+ const name=()=>w.document.querySelector('[data-host-role]').textContent.split(' ·')[0];
+ const cta=()=>w.document.querySelector('[data-host-cta]');
  assert.equal(name(),'Aanya');
- assert.match(line(),/Sir/);
+ assert.match(line(),/Sir/,'guests are greeted as Sir');
+ assert.equal(cta().hidden,false,'guests see the Sign up button in her message');
+ assert.equal(cta().getAttribute('href'),'/signup');
+ assert.equal(w.document.querySelector('[data-host-next]'),null,'no Another-word button');
+ assert.equal(w.document.querySelector('[data-host-pick]'),null,'no host-switch buttons');
+ assert.equal(w.document.querySelector('[data-host-hide]'),null,'no Hide button');
+ assert.equal(w.document.querySelector('[data-host-show]'),null,'no reopen button');
+ assert.equal(w.document.querySelector('[data-host-dismiss]').tagName,'BUTTON','clicking the character dismisses her');
  const firstLine=line();
- w.document.querySelector('[data-host-next]').click();
- assert.notEqual(line(),firstLine,'Another word deals a different greeting');
- w.document.querySelector('[data-host-next]').click();
- assert.ok(line().length>10);
 
- // Clicking Tournaments swaps the page (thin SPA) and Zara appears with a fresh line.
- const beforeNav=line();
+ // Clicking the character herself makes her disappear.
+ w.document.querySelector('[data-host-photo]').click();
+ assert.equal(dock().hidden,true,'host disappears when clicked');
+
+ // Clicking Tournaments brings Zara in with a fresh line (guest CTA still shown).
  w.document.querySelector('.site-nav a[href="/tournaments"]').dispatchEvent(new w.MouseEvent('click',{bubbles:true,cancelable:true,button:0}));
- await waitFor(()=>name()==='Zara'&&w.location.pathname==='/tournaments');
+ await waitFor(()=>name()==='Zara'&&w.location.pathname==='/tournaments'&&!dock().hidden);
  assert.equal(dock().getAttribute('data-host-context'),'tournaments');
- assert.equal(w.document.querySelector('[data-host-pick="zara"]').getAttribute('aria-pressed'),'true');
- assert.ok(line().length>10&&line()!==beforeNav);
+ assert.ok(line().length>10&&line()!==firstLine,'each appearance deals a fresh line');
+ assert.equal(cta().hidden,false);
+ assert.match(w.document.querySelector('[data-host-photo]').getAttribute('src'),/host-zara\.png/);
 
- // Meet another host without leaving the page.
- w.document.querySelector('[data-host-pick="meera"]').click();
- assert.equal(name(),'Meera');
- assert.equal(w.document.querySelector('[data-host-pick="meera"]').getAttribute('aria-pressed'),'true');
- assert.match(w.document.querySelector('[data-host-photo]').getAttribute('src'),/host-meera\.png/);
-
- // Hide collapses to a small reopen pill; reopening brings the host back.
- w.document.querySelector('[data-host-hide]').click();
+ // Clicking Zara makes her disappear; re-tapping Tournaments brings her back fresh.
+ const zaraLine=line();
+ w.document.querySelector('[data-host-dismiss]').click();
  assert.equal(dock().hidden,true);
- const reopen=w.document.querySelector('[data-host-show]');
- assert.equal(reopen.hidden,false);assert.equal(reopen.textContent,'Meet Meera');
- reopen.click();
- assert.equal(dock().hidden,false);assert.equal(name(),'Meera');
+ w.document.querySelector('.site-nav a[href="/tournaments"]').dispatchEvent(new w.MouseEvent('click',{bubbles:true,cancelable:true,button:0}));
+ await waitFor(()=>!dock().hidden&&name()==='Zara');
+ assert.notEqual(line(),zaraLine,'returning deals a different line');
 
  // Navigating home returns to Aanya.
  w.document.querySelector('.brand').dispatchEvent(new w.MouseEvent('click',{bubbles:true,cancelable:true,button:0}));
  await waitFor(()=>name()==='Aanya'&&w.location.pathname==='/');
  assert.equal(dock().hidden,false);
+ assert.deepEqual(errors,[]);
+});
+
+test('signed-in visitors get personalised welcomes and no Sign up button',async t=>{
+ const {html,origin,user}=await boot(t);
+ const fan=user('aarav','Aarav Shah');
+ const errors=[],vc=new VirtualConsole();vc.on('jsdomError',e=>errors.push(e));
+ const dom=new JSDOM(await html('/',fan.cookie),{url:origin+'/',runScripts:'outside-only',pretendToBeVisual:true,virtualConsole:vc});
+ const w=dom.window;w.scrollTo=()=>{};w.matchMedia=()=>({matches:false,addEventListener(){},removeEventListener(){}});
+ w.fetch=async url=>fetch(new URL(url,w.location.href));
+ w.eval(script);t.after(()=>{w.close();assert.deepEqual(errors,[]);});
+ assert.match(w.document.querySelector('[data-host-line]').textContent,/Aarav/);
+ assert.doesNotMatch(w.document.querySelector('[data-host-line]').textContent,/,\s*Sir\./);
+ assert.equal(w.document.querySelector('[data-host-cta]').hidden,true,'no signup prompt once signed in');
  assert.deepEqual(errors,[]);
 });

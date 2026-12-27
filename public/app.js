@@ -94,7 +94,7 @@
      The dock is rendered once by the shell (outside <main>) with all host data in a
      <template>; here we only re-greet on route changes, deal a fresh line on every
      appearance, and honour Hide until the visitor moves to a new section. */
-  var arenaHostState = { hostId: '', context: '', data: null, dismissedFor: '', pickedFor: '' };
+  var arenaHostState = { hostId: '', context: '', data: null, dismissedFor: '' };
   function arenaHostStore(read) {
     try { return read ? window.sessionStorage.getItem('bzx-host-dismissed') || '' : ''; } catch (e) { return ''; }
   }
@@ -130,7 +130,8 @@
   function arenaHostFill(line, name) { return String(line).split('{name}').join(name || 'Sir'); }
   function arenaHostLine(host, context, name, avoid) {
     var pool = (host.lines && host.lines[context]) || [];
-    var choices = pool.length ? pool : ((host.lines && host.lines.other) || []);
+    var base = pool.length ? pool : ((host.lines && host.lines.other) || []);
+    var choices = base.concat(name ? (host.flirty || []) : (host.guestLines || []));
     if (!choices.length) return '';
     var pick = choices[Math.floor(Math.random() * choices.length)];
     if (choices.length > 1 && avoid) {
@@ -160,18 +161,17 @@
     if (photo) {
       var version = data.versions && data.versions[host.image];
       photo.setAttribute('src', '/' + host.image + (version ? '?v=' + version : ''));
-      photo.setAttribute('alt', host.alt || '');
       if (host.width) photo.setAttribute('width', host.width);
       if (host.height) photo.setAttribute('height', host.height);
     }
     if (card) card.setAttribute('data-host-accent', host.id);
-    var nameEl = dock.querySelector('[data-host-name]'), roleEl = dock.querySelector('[data-host-role]');
-    if (nameEl) nameEl.textContent = host.name;
-    if (roleEl) roleEl.textContent = host.role;
+    var roleEl = dock.querySelector('[data-host-role]');
+    if (roleEl) roleEl.textContent = host.name + ' · ' + host.role;
+    var charBtn = dock.querySelector('[data-host-dismiss]');
+    if (charBtn) charBtn.setAttribute('aria-label', 'Hide ' + host.name);
+    var cta = dock.querySelector('[data-host-cta]');
+    if (cta) cta.hidden = !!name;
     if (lineEl && fresh) lineEl.textContent = arenaHostLine(host, context, name, lineEl.textContent);
-    [].forEach.call(dock.querySelectorAll('[data-host-pick]'), function (btn) {
-      btn.setAttribute('aria-pressed', String(btn.getAttribute('data-host-pick') === hostId));
-    });
     dock.setAttribute('data-host-context', context);
     arenaHostState.hostId = hostId;
     arenaHostState.context = context;
@@ -180,64 +180,31 @@
   function syncArenaHost(opts) {
     var dock = document.querySelector('[data-arena-host]');
     if (!dock) return;
-    var reopen = document.querySelector('[data-host-show]');
     if (!arenaHostData()) return; /* leave the server-rendered greeting untouched */
     var route = arenaHostContext(location.pathname);
     if (route.hidden) {
       dock.hidden = true;
-      if (reopen) reopen.hidden = true;
       arenaHostState.context = 'hidden';
       return;
     }
     if (!arenaHostState.dismissedFor) arenaHostState.dismissedFor = arenaHostStore(true);
-    /* A host the visitor picked by hand stays for that section (even through
-       Hide → reopen); moving to a new section hands over to its own host. */
-    var routeHost = route.hostId;
-    if (arenaHostState.context === route.context && arenaHostState.pickedFor === route.context &&
-        arenaHostState.hostId && arenaHostState.data.hosts[arenaHostState.hostId]) routeHost = arenaHostState.hostId;
-    var changed = arenaHostState.context !== route.context || arenaHostState.hostId !== routeHost;
+    var changed = arenaHostState.context !== route.context || arenaHostState.hostId !== route.hostId;
     var fresh = !!(opts && opts.fresh) || changed || !arenaHostState.context;
-    renderArenaHost(routeHost, route.context, fresh);
-    if (arenaHostState.dismissedFor === route.context) {
-      dock.hidden = true;
-      if (reopen) {
-        reopen.hidden = false;
-        var current = arenaHostState.data.hosts[arenaHostState.hostId];
-        reopen.textContent = 'Meet ' + (current ? current.name : 'your host');
-      }
+    renderArenaHost(route.hostId, route.context, fresh);
+    if (arenaHostState.dismissedFor === route.context && !fresh) {
+      dock.hidden = true; /* clicked away in this section; a new section brings her back */
       return;
     }
     dock.hidden = false;
-    if (reopen) reopen.hidden = true;
     if (fresh) arenaHostAnimate(dock);
   }
+  /* No host controls: she just appears and speaks. Clicking the character
+     herself makes her disappear (for that section). */
   document.addEventListener('click', function (e) {
+    if (!e.target.closest || !e.target.closest('[data-host-dismiss]')) return;
     var dock = document.querySelector('[data-arena-host]');
-    if (!dock || !e.target.closest) return;
-    var next = e.target.closest('[data-host-next]');
-    var hide = e.target.closest('[data-host-hide]');
-    var pick = e.target.closest('[data-host-pick]');
-    var show = e.target.closest('[data-host-show]');
-    if (next) {
-      renderArenaHost(arenaHostState.hostId || 'aanya', arenaHostState.context === 'hidden' ? 'home' : arenaHostState.context, true);
-      arenaHostAnimate(dock);
-    } else if (pick) {
-      var wanted = pick.getAttribute('data-host-pick');
-      var ctx = arenaHostState.context === 'hidden' ? 'home' : arenaHostState.context;
-      if (renderArenaHost(wanted, ctx, true)) { arenaHostState.pickedFor = ctx; dock.hidden = false; arenaHostAnimate(dock); }
-    } else if (hide) {
-      arenaHostSetDismissed(arenaHostState.context || arenaHostContext(location.pathname).context);
-      dock.hidden = true;
-      var reopen = document.querySelector('[data-host-show]');
-      if (reopen) {
-        var current = (arenaHostData() || {}).hosts && arenaHostData().hosts[arenaHostState.hostId];
-        reopen.textContent = 'Meet ' + (current ? current.name : 'your host');
-        reopen.hidden = false;
-      }
-    } else if (show) {
-      arenaHostSetDismissed('');
-      syncArenaHost({ fresh: true });
-    }
+    arenaHostSetDismissed(arenaHostState.context === 'hidden' ? 'home' : (arenaHostState.context || arenaHostContext(location.pathname).context));
+    if (dock) dock.hidden = true;
   });
   syncArenaHost();
 
@@ -658,6 +625,7 @@
             e.preventDefault();
             if (header) header.removeAttribute('data-nav');
             window.scrollTo(0, 0);
+            syncArenaHost({ fresh: true });
             if (main) main.focus({ preventScroll: true });
           }
         }
