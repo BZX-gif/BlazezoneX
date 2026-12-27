@@ -1587,19 +1587,15 @@
   var hint=document.createElement('p');hint.className='ban-hint';hint.textContent='Tap anywhere to dismiss';card.appendChild(hint);
   stage.appendChild(card);root.appendChild(stage);
   document.body.appendChild(root);
-  var gone=false,timer=null;
+  var gone=false; /* no auto-dismiss: Victor leaves only when clicked */
   function dismiss(){
-   if(gone)return;gone=true;clearTimeout(timer);
-   document.removeEventListener('keydown',onKey,true);
+   if(gone)return;gone=true;
    delete pending[n.id];
    if(cursor===null||n.id>cursor){cursor=n.id;markSeen(cursor);}
    root.classList.add('leaving');
    setTimeout(function(){root.remove();showing=false;next();},320);
   }
-  function onKey(e){if(e.key==='Escape')dismiss();}
   root.addEventListener('click',dismiss);
-  document.addEventListener('keydown',onKey,true);
-  timer=setTimeout(dismiss,7000);
   showing=true;
  }
  function next(){if(showing)return;var n=queue.shift();if(n)showNotice(n);}

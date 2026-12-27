@@ -115,6 +115,8 @@ test('Victor takes over the screen once — for online players and for those who
  assert.match(root.querySelector('.ban-by').textContent,/Victor Kane/);
  assert.ok(root.querySelector('.ban-line').textContent.length>2,'his ego line is on screen');
 
+ await new Promise(r=>setTimeout(r,1500));
+ assert.ok(w.document.querySelector('.ban-overlay'),'Victor stays on screen until clicked — no auto-dismiss');
  root.click();
  await waitFor(()=>!w.document.querySelector('.ban-overlay'));
  assert.equal(w.localStorage.getItem('bzxBanSeen'),String(db.prepare('SELECT max(id) id FROM ban_notices').get().id),'only the seen id is remembered');
