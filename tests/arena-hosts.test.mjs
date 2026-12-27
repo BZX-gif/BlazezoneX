@@ -23,8 +23,8 @@ test('hosts are three distinct women with lines for every context and small port
   }
   const file=new URL(`../public/${host.image}`,import.meta.url);
   const size=statSync(file).size;
-  assert.ok(size>10000&&size<200000,`${host.image} should be a web-sized portrait (${size} bytes)`);
-  assert.equal(readFileSync(file).subarray(0,2).toString('hex'),'ffd8',`${host.image} is a JPEG`);
+  assert.ok(size>10000&&size<200000,`${host.image} should be a web-sized cut-out (${size} bytes)`);
+  assert.equal(readFileSync(file).subarray(0,4).toString('hex'),'89504e47',`${host.image} is a transparent PNG`);
  }
 });
 
@@ -84,12 +84,12 @@ test('SSR greets with the right host per page without disturbing the page itself
  const home=hostOf(await html('/'));
  assert.equal(home.name,'Aanya');assert.equal(home.context,'home');assert.equal(home.hidden,false);
  assert.match(home.line,/Sir/,'guests are greeted warmly as Sir');
- assert.match(home.photo,/^\/host-aanya\.jpg\?v=[a-f0-9]{10}$/);
+ assert.match(home.photo,/^\/host-aanya\.png\?v=[a-f0-9]{10}$/);
  assert.equal(home.docks,1);assert.equal(home.h1,1,'dock adds no second h1');
 
  const arena=hostOf(await html('/tournaments'));
  assert.equal(arena.name,'Zara');assert.equal(arena.context,'tournaments');
- assert.match(arena.photo,/host-zara\.jpg/);
+ assert.match(arena.photo,/host-zara\.png/);
 
  assert.equal(hostOf(await html('/squads')).name,'Meera');
  assert.equal(hostOf(await html('/rankings')).name,'Meera');
@@ -113,17 +113,17 @@ test('SSR greets with the right host per page without disturbing the page itself
  assert.match(dash.line,/Aarav/);assert.doesNotMatch(dash.line,/,\s*Sir\./);
 });
 
-test('host portraits are served as small immutable JPEGs',async t=>{
+test('host cut-outs are served as small immutable transparent PNGs',async t=>{
  const {origin}=await boot(t);
  const {version}=loadAssets();
  for(const id of HOST_IDS){
   const res=await fetch(`${origin}/${ARENA_HOSTS[id].image}?v=${version(ARENA_HOSTS[id].image)}`);
   assert.equal(res.status,200,id);
-  assert.equal(res.headers.get('content-type'),'image/jpeg');
+  assert.equal(res.headers.get('content-type'),'image/png');
   assert.match(res.headers.get('cache-control'),/immutable/);
   const bytes=Buffer.from(await res.arrayBuffer());
-  assert.equal(bytes[0],0xff);assert.equal(bytes[1],0xd8);
-  assert.ok(bytes.length<200000,`${id} portrait stays light`);
+  assert.deepEqual([...bytes.subarray(0,4)],[0x89,0x50,0x4e,0x47],`${id} is a PNG`);
+  assert.ok(bytes.length<200000,`${id} cut-out stays light`);
  }
 });
 
@@ -163,7 +163,7 @@ test('in the browser hosts greet fresh per page, never repeat, switch, hide and 
  w.document.querySelector('[data-host-pick="meera"]').click();
  assert.equal(name(),'Meera');
  assert.equal(w.document.querySelector('[data-host-pick="meera"]').getAttribute('aria-pressed'),'true');
- assert.match(w.document.querySelector('[data-host-photo]').getAttribute('src'),/host-meera\.jpg/);
+ assert.match(w.document.querySelector('[data-host-photo]').getAttribute('src'),/host-meera\.png/);
 
  // Hide collapses to a small reopen pill; reopening brings the host back.
  w.document.querySelector('[data-host-hide]').click();
