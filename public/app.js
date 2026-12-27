@@ -92,9 +92,18 @@
 
   /* ----- Arena hosts: Aanya (welcome), Zara (tournaments), Meera (squads & rankings) -----
      The dock is rendered once by the shell (outside <main>) with all host data in a
-     <template>; here we only re-greet on route changes, deal a fresh line on every
-     appearance, and honour Hide until the visitor moves to a new section. */
-  var arenaHostState = { hostId: '', context: '', data: null, dismissedFor: '' };
+     <template>. Here we mirror the server's message picker for SPA navigations and
+     layer on the living-host behaviours: tap reactions (double-tap for her secret),
+     tapping her bubble to send her off with a goodbye wave, two-way chats with
+     tappable answers, Meera's community poll, returning-visitor streaks, festival
+     and daypart flavour, seasonal outfits, URL-flag event reactions (joined,
+     created, posted…), stat-driven milestone/goal lines, Aanya's guided tour,
+     idle nudges, and the collectible footer stickers. */
+  var arenaHostState = { hostId: '', context: '', data: null, dismissedFor: '', stats: null, queuedLine: null, guide: false, chatTimer: 0, idleTimer: 0, nudgedFor: '', statsPushed: false, deepShown: {}, pollRefreshed: false, currentChat: null };
+  var HOST_IDLE_MS = window.__bzxHostIdleMs || 60000;
+  function arenaHostNow() { return (typeof window.__bzxHostNow === 'number' && window.__bzxHostNow) ? new Date(window.__bzxHostNow) : new Date(); }
+  function hostStoreGet(key) { try { var v = window.localStorage.getItem(key); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
+  function hostStoreSet(key, val) { try { window.localStorage.setItem(key, JSON.stringify(val)); } catch (e) {} }
   function arenaHostStore(read) {
     try { return read ? window.sessionStorage.getItem('bzx-host-dismissed') || '' : ''; } catch (e) { return ''; }
   }
@@ -128,6 +137,44 @@
     return { context: 'other', hostId: 'meera' };
   }
   function arenaHostFill(line, name) { return String(line).split('{name}').join(name || 'Sir'); }
+  function arenaHostMmdd(d) {
+    var m = String(d.getMonth() + 1); if (m.length < 2) m = '0' + m;
+    var day = String(d.getDate()); if (day.length < 2) day = '0' + day;
+    return m + '-' + day;
+  }
+  function arenaHostDayStr(d) { return d.getFullYear() + '-' + arenaHostMmdd(d); }
+  function arenaHostInWindow(m, from, to) { return from <= to ? (m >= from && m <= to) : (m >= from || m <= to); }
+  function arenaHostSeasonal(host, date) {
+    var s = host && host.seasonal;
+    if (!s) return null;
+    return arenaHostInWindow(arenaHostMmdd(date), s.from, s.to) ? s : null;
+  }
+  function arenaHostFestival(date) {
+    var m = arenaHostMmdd(date);
+    if (arenaHostInWindow(m, '10-18', '11-12')) return 'diwali';
+    if (arenaHostInWindow(m, '12-26', '01-03')) return 'newyear';
+    if (arenaHostInWindow(m, '03-10', '04-01') || arenaHostInWindow(m, '05-17', '06-06')) return 'eid';
+    return '';
+  }
+  function arenaHostDaypart(h) {
+    if (h >= 5 && h < 12) return 'morning';
+    if (h >= 17 && h < 22) return 'evening';
+    if (h >= 22 || h < 5) return 'night';
+    return 'day';
+  }
+  function arenaHostPick(pool, name, avoid, textOf) {
+    if (!pool || !pool.length) return null;
+    var text = function (p) { return arenaHostFill(textOf ? textOf(p) : p, name); };
+    var pick = pool[Math.floor(Math.random() * pool.length)];
+    if (pool.length > 1 && avoid) {
+      var guard = 0;
+      while (text(pick) === avoid && guard++ < 8) pick = pool[Math.floor(Math.random() * pool.length)];
+      if (text(pick) === avoid) {
+        for (var i = 0; i < pool.length; i++) if (text(pool[i]) !== avoid) { pick = pool[i]; break; }
+      }
+    }
+    return pick;
+  }
   function arenaHostLine(host, context, name, avoid) {
     var pool = (host.lines && host.lines[context]) || [];
     var base = pool.length ? pool : ((host.lines && host.lines.other) || []);
@@ -143,19 +190,269 @@
     }
     return arenaHostFill(pick, name);
   }
-  function arenaHostMessage(host, context, name, avoid) {
+  /* Mirror of lib.pickHostMessage — keep the roll order identical. */
+  function arenaHostMessage(host, context, name, avoid, opts) {
+    opts = opts || {};
+    var now = opts.now || arenaHostNow();
+    var fresh = function (line) { return line && (!avoid || line !== avoid); };
+    var fest = arenaHostFestival(now);
+    var festPool = fest && host.festival && host.festival[fest];
+    if (festPool && festPool.length && Math.random() < 0.34) {
+      var fp = arenaHostPick(festPool, name, avoid);
+      var fl = fp ? arenaHostFill(fp, name) : '';
+      if (fresh(fl)) return { line: fl, links: [], kind: 'festival' };
+    }
+    if (opts.returning && host.returning && host.returning.length && Math.random() < 0.55) {
+      var rp = arenaHostPick(host.returning, name, avoid);
+      var rl = rp ? arenaHostFill(rp, name) : '';
+      if (fresh(rl)) return { line: rl, links: [], kind: 'returning' };
+    }
+    if (host.chats && host.chats.length && Math.random() < 0.14) {
+      var chat = arenaHostPick(host.chats, name, avoid, function (c) { return c.text; });
+      var cl = chat ? arenaHostFill(chat.text, name) : '';
+      if (chat && fresh(cl)) return { line: cl, links: [], kind: 'chat', chat: chat };
+    }
     var pool = name ? (host.interactions || []) : (host.guestInteractions || []);
-    if (pool.length && Math.random() < 0.38) {
-      /* Never repeat the previous line: if the dealt prompt matches it, rotate
-         to another prompt from the pool instead of dropping to a plain line. */
+    if (pool.length && Math.random() < 0.30) {
       var start = Math.floor(Math.random() * pool.length);
       for (var i = 0; i < pool.length; i++) {
         var it = pool[(start + i) % pool.length];
         var line = arenaHostFill(it.text, name);
-        if (!avoid || line !== avoid) return { line: line, links: it.links || [] };
+        if (!avoid || line !== avoid) return { line: line, links: it.links || [], kind: 'interaction' };
       }
     }
-    return { line: arenaHostLine(host, context, name, avoid), links: [] };
+    var stats = opts.stats;
+    if (stats) {
+      var goalPool = [];
+      if (stats.gap != null && stats.gap > 0 && host.goals && host.goals.gap) goalPool = goalPool.concat(host.goals.gap);
+      if (stats.slots > 0 && host.goals && host.goals.slots) goalPool = goalPool.concat(host.goals.slots);
+      if (goalPool.length && Math.random() < 0.20) {
+        var gt = arenaHostPick(goalPool, name, avoid);
+        if (gt) {
+          var gl = arenaHostFill(gt, name).split('{gap}').join(String(stats.gap == null ? '' : stats.gap)).split('{slots}').join(String(stats.slots || 0));
+          if (!avoid || gl !== avoid) return { line: gl, links: stats.slots > 0 ? [['Find teammates', '/squads?recruiting=1']] : [['Open lobbies', '/tournaments?state=Registration+open&slots=1']], kind: 'goal' };
+        }
+      }
+    }
+    var tips = (host.tips && (host.tips[context] || host.tips.default)) || [];
+    if (tips.length && Math.random() < 0.12) {
+      var tip = arenaHostPick(tips, name, avoid, function (t) { return t.text; });
+      var tl = tip ? arenaHostFill(tip.text, name) : '';
+      if (tip && fresh(tl)) return { line: tl, links: tip.links || [], kind: 'tip' };
+    }
+    if (host.crossover && host.crossover.length && Math.random() < 0.07) {
+      var xo = arenaHostPick(host.crossover, name, avoid, function (c) { return c.text; });
+      var xl = xo ? arenaHostFill(xo.text, name) : '';
+      if (xo && fresh(xl)) return { line: xl, links: [], kind: 'crossover' };
+    }
+    var dp = arenaHostDaypart(now.getHours());
+    var dpPool = dp !== 'day' && host.daypart && host.daypart[dp];
+    if (dpPool && dpPool.length && Math.random() < 0.16) {
+      var dpick = arenaHostPick(dpPool, name, avoid);
+      var dl = dpick ? arenaHostFill(dpick, name) : '';
+      if (fresh(dl)) return { line: dl, links: [], kind: 'daypart' };
+    }
+    return { line: arenaHostLine(host, context, name, avoid), links: [], kind: 'line' };
+  }
+  function arenaHostEventLine(host, kind, name, avoid) {
+    var pool = (host.events && host.events[kind]) || (kind === 'firstJoined' && host.events && host.events.joined) || [];
+    var pick = arenaHostPick(pool, name, avoid);
+    return pick ? arenaHostFill(pick, name) : '';
+  }
+  /* Returning-visitor streak by local calendar days. */
+  var hostVisit = { eligible: false, today: '', streak: 1 };
+  function arenaHostVisit() {
+    var now = arenaHostNow();
+    var today = arenaHostDayStr(now);
+    var rec = hostStoreGet('bzx-host-visits') || {};
+    var streak = 1, eligible = false;
+    if (rec.d === today) {
+      streak = rec.s || 1;
+      eligible = streak >= 2;
+    } else {
+      var yest = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      yest.setDate(yest.getDate() - 1);
+      if (rec.d === arenaHostDayStr(yest)) { streak = (rec.s || 1) + 1; eligible = true; }
+    }
+    hostStoreSet('bzx-host-visits', { d: today, s: streak });
+    if (eligible && hostStoreGet('bzx-host-return-served') === today) eligible = false;
+    hostVisit = { eligible: eligible, today: today, streak: streak };
+  }
+  /* Footer sticker album: visiting a host's section collects her sticker;
+     collecting all three reveals the secret Golden Champion sticker. */
+  function arenaHostStamps() {
+    var set = hostStoreGet('bzx-host-stickers') || [];
+    var cards = document.querySelectorAll('[data-sticker-host]');
+    for (var i = 0; i < cards.length; i++) {
+      cards[i].classList.toggle('is-collected', set.indexOf(cards[i].getAttribute('data-sticker-host')) !== -1);
+    }
+    var secret = document.querySelector('[data-secret-sticker]');
+    if (secret) {
+      var done = ['aanya', 'zara', 'meera'].every(function (id) { return set.indexOf(id) !== -1; });
+      secret.hidden = !done;
+      secret.classList.toggle('is-collected', done);
+    }
+  }
+  function arenaHostCollect(hostId) {
+    if (!hostId) return;
+    var set = hostStoreGet('bzx-host-stickers') || [];
+    if (set.indexOf(hostId) === -1) {
+      set.push(hostId);
+      hostStoreSet('bzx-host-stickers', set);
+    }
+    arenaHostStamps();
+  }
+  /* One-shot success flags in the URL (server redirects append them) deal a
+     matching event reaction, then the flags are stripped so a refresh or
+     back-button never re-triggers her. */
+  var HOST_FLAG_PARAMS = ['joined', 'left', 'created', 'requested', 'posted'];
+  function arenaHostFlagEvent() {
+    var params;
+    try { params = new URLSearchParams(location.search); } catch (e) { return null; }
+    var route = arenaHostContext(location.pathname);
+    var kind = '';
+    if (params.has('joined')) kind = route.context === 'squads' ? 'squadJoined' : 'joined';
+    else if (params.has('left')) kind = 'left';
+    else if (params.has('created')) kind = 'squadCreated';
+    else if (params.has('requested')) kind = 'requested';
+    else if (params.has('posted')) kind = 'posted';
+    if (!kind) return null;
+    HOST_FLAG_PARAMS.forEach(function (p) { params.delete(p); });
+    var qs = params.toString();
+    try { window.history.replaceState(window.history.state, '', location.pathname + (qs ? '?' + qs : '') + location.hash); } catch (e) {}
+    if (kind === 'joined') {
+      var jc = (hostStoreGet('bzx-host-join-count') || 0) + 1;
+      hostStoreSet('bzx-host-join-count', jc);
+      if (jc === 1) kind = 'firstJoined';
+    }
+    return { hostId: route.hostId, kind: kind };
+  }
+  function arenaHostDeepLink(host, context, name, avoid) {
+    var mode = '';
+    try { mode = new URLSearchParams(location.search).get('mode') || ''; } catch (e) {}
+    if (!mode || arenaHostState.deepShown[context]) return null;
+    if (Math.random() >= 0.6) return null;
+    var pick = arenaHostPick(host.deepLink || [], name, avoid);
+    if (!pick) return null;
+    arenaHostState.deepShown[context] = true;
+    return { line: arenaHostFill(pick, name).split('{mode}').join(mode), links: [], kind: 'deepLink' };
+  }
+  function arenaHostGuideLine(host, context, name) {
+    /* The tour is Aanya's script, whichever host owns the current page. */
+    var guide = ((arenaHostState.data && arenaHostState.data.hosts && arenaHostState.data.hosts.aanya) || host).guide;
+    if (!arenaHostState.guide || !guide) return null;
+    var step = guide[context] || guide.other;
+    if (!step) return null;
+    if (context === 'dashboard') arenaHostState.guide = false;
+    return { line: arenaHostFill(step.text, name), links: step.chip ? [step.chip] : [], kind: 'guide' };
+  }
+  /* Meera's poll, dealt by Aanya on the community page (her crossover).
+     Votes POST to /api/host-poll; the server answers with a ready-made
+     results line. Guests vote once per browser (localStorage), signed-in
+     players once per account (server-side). */
+  function arenaHostPollDeal(host, context, name) {
+    if (context !== 'community') return null;
+    var data = arenaHostState.data;
+    if (!data || !data.poll) return null;
+    var voted = hostStoreGet('bzx-host-poll-' + data.poll.id);
+    if (voted && voted.option != null) return null;
+    if (Math.random() >= 0.5) return null;
+    return {
+      line: arenaHostFill(data.poll.ask || "Meera is asking the circuit, {name} — where do good lobbies drop?", name),
+      links: [], kind: 'poll', pollOptions: data.poll.options.map(function (o) { return o.label; })
+    };
+  }
+  function arenaHostPollRefresh() {
+    if (arenaHostState.pollRefreshed) return;
+    arenaHostState.pollRefreshed = true;
+    var data = arenaHostState.data;
+    var voted = data && data.poll ? hostStoreGet('bzx-host-poll-' + data.poll.id) : null;
+    if (!voted || voted.option == null) return;
+    fetch('/api/host-poll').then(function (r) { return r.ok ? r.json() : null; }).then(function (res) {
+      if (!res || !res.line) return;
+      if (arenaHostState.context !== 'community') return;
+      var dock = document.querySelector('[data-arena-host]');
+      showHostMessage({ line: res.line, links: [['Find teammates', '/squads?recruiting=1']], kind: 'poll-results' });
+    }).catch(function () {});
+  }
+  function arenaHostVote(option) {
+    var body = new URLSearchParams();
+    body.append('option', String(option));
+    fetch('/api/host-poll', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (!data) return;
+        var pollId = (arenaHostState.data && arenaHostState.data.poll && arenaHostState.data.poll.id) || 'meera-drop';
+        hostStoreSet('bzx-host-poll-' + pollId, { option: Number(option), at: Date.now() });
+        arenaHostCollect('meera');
+        showHostMessage({ line: data.line || '', links: [['Find teammates', '/squads?recruiting=1']], kind: 'poll-results' });
+      })
+      .catch(function () {});
+  }
+  /* Signed-in stats: milestone reactions (win / rank up / anniversary from
+     snapshot diffs) and goal-nudge material for the picker. One fetch per
+     page load; failures are silent — she simply greets as before. */
+  function arenaHostLoadStats() {
+    var dock = document.querySelector('[data-arena-host]');
+    if (!dock || !(dock.getAttribute('data-host-user') || '')) return;
+    fetch('/api/host-stats').then(function (r) { return r.ok ? r.json() : null; }).then(function (stats) {
+      if (!stats) return;
+      arenaHostState.stats = stats;
+      var snap = hostStoreGet('bzx-host-snap') || {};
+      var name = dock.getAttribute('data-host-user') || '';
+      var host = arenaHostState.data && arenaHostState.data.hosts[arenaHostState.hostId];
+      var queued = '';
+      if (host) {
+        if (snap.wins != null && (stats.wins || 0) > snap.wins) queued = arenaHostEventLine(host, 'won', name, '');
+        else if (snap.points != null && (stats.points || 0) > snap.points) queued = arenaHostEventLine(host, 'rankUp', name, '');
+        else if (stats.anniversary) queued = arenaHostEventLine(host, 'anniversary', name, '');
+      }
+      hostStoreSet('bzx-host-snap', { points: stats.points || 0, wins: stats.wins || 0 });
+      if (queued && !arenaHostState.queuedLine) arenaHostState.queuedLine = queued;
+      if (!arenaHostState.statsPushed) {
+        arenaHostState.statsPushed = true;
+        var routeNow = arenaHostContext(location.pathname);
+        if (arenaHostState.dismissedFor !== routeNow.context) syncArenaHost({ fresh: true });
+      }
+    }).catch(function () {});
+  }
+  function showHostMessage(msg) {
+    var dock = document.querySelector('[data-arena-host]');
+    if (!dock || !msg) return;
+    var lineEl = dock.querySelector('[data-host-line]');
+    var linksBox = dock.querySelector('[data-host-links]');
+    if (lineEl && msg.line) lineEl.textContent = msg.line;
+    arenaHostState.currentChat = msg.kind === 'chat' ? (msg.chat || null) : null;
+    if (!linksBox) return;
+    linksBox.textContent = '';
+    if (msg.kind === 'chat' && msg.chat && msg.chat.answers) {
+      msg.chat.answers.forEach(function (answer, i) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'arena-host-link is-answer';
+        b.setAttribute('data-host-answer', String(i));
+        b.textContent = answer.label;
+        linksBox.appendChild(b);
+      });
+    } else if (msg.kind === 'poll' && msg.pollOptions) {
+      msg.pollOptions.forEach(function (label, i) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'arena-host-link is-answer';
+        b.setAttribute('data-host-poll', String(i));
+        b.textContent = label;
+        linksBox.appendChild(b);
+      });
+    } else {
+      (msg.links || []).forEach(function (pair) {
+        var a = document.createElement('a');
+        a.className = 'arena-host-link';
+        a.href = pair[1];
+        a.textContent = pair[0];
+        linksBox.appendChild(a);
+      });
+    }
+    linksBox.hidden = !linksBox.childNodes.length;
   }
   function arenaHostAnimate(dock) {
     if (!dock || reduce) return;
@@ -173,33 +470,38 @@
     var photo = dock.querySelector('[data-host-photo]');
     var lineEl = dock.querySelector('[data-host-line]');
     if (photo) {
-      var version = data.versions && data.versions[host.image];
-      photo.setAttribute('src', '/' + host.image + (version ? '?v=' + version : ''));
-      if (host.width) photo.setAttribute('width', host.width);
-      if (host.height) photo.setAttribute('height', host.height);
+      var shown = arenaHostSeasonal(host, arenaHostNow()) || host;
+      var version = data.versions && data.versions[shown.image];
+      photo.setAttribute('src', '/' + shown.image + (version ? '?v=' + version : ''));
+      if (shown.width) photo.setAttribute('width', shown.width);
+      if (shown.height) photo.setAttribute('height', shown.height);
     }
     if (card) card.setAttribute('data-host-accent', host.id);
     var roleEl = dock.querySelector('[data-host-role]');
     if (roleEl) roleEl.textContent = host.name + ' · ' + host.role;
-    var charBtn = dock.querySelector('[data-host-dismiss]');
-    if (charBtn) charBtn.setAttribute('aria-label', 'Hide ' + host.name);
+    var charBtn = dock.querySelector('[data-host-tap]');
+    if (charBtn) charBtn.setAttribute('aria-label', 'Get a reaction from ' + host.name);
     var cta = dock.querySelector('[data-host-cta]');
     if (cta) cta.hidden = !!name;
     if (lineEl && fresh) {
-      var msg = arenaHostMessage(host, context, name, lineEl.textContent);
-      lineEl.textContent = msg.line;
-      var linksBox = dock.querySelector('[data-host-links]');
-      if (linksBox) {
-        linksBox.textContent = '';
-        (msg.links || []).forEach(function (pair) {
-          var a = document.createElement('a');
-          a.className = 'arena-host-link';
-          a.href = pair[1];
-          a.textContent = pair[0];
-          linksBox.appendChild(a);
-        });
-        linksBox.hidden = !(msg.links && msg.links.length);
+      clearTimeout(arenaHostState.chatTimer);
+      var msg = null;
+      var flagEvent = arenaHostFlagEvent();
+      if (flagEvent && flagEvent.hostId === hostId) {
+        var evLine = arenaHostEventLine(host, flagEvent.kind, name, lineEl.textContent);
+        if (evLine) msg = { line: evLine, links: [], kind: 'event' };
       }
+      if (!msg && arenaHostState.queuedLine) {
+        msg = { line: arenaHostState.queuedLine, links: [], kind: 'event' };
+        arenaHostState.queuedLine = null;
+      }
+      if (!msg) msg = arenaHostGuideLine(host, context, name);
+      if (!msg) msg = arenaHostDeepLink(host, context, name, lineEl.textContent);
+      if (!msg) msg = arenaHostPollDeal(host, context, name);
+      if (!msg) msg = arenaHostMessage(host, context, name, lineEl.textContent, { returning: hostVisit.eligible, stats: arenaHostState.stats });
+      if (msg && msg.kind === 'returning') hostStoreSet('bzx-host-return-served', hostVisit.today);
+      showHostMessage(msg);
+      if (context === 'community') arenaHostPollRefresh();
     }
     dock.setAttribute('data-host-context', context);
     arenaHostState.hostId = hostId;
@@ -218,24 +520,111 @@
     }
     if (!arenaHostState.dismissedFor) arenaHostState.dismissedFor = arenaHostStore(true);
     var changed = arenaHostState.context !== route.context || arenaHostState.hostId !== route.hostId;
+    if (changed) arenaHostState.nudgedFor = '';
     var fresh = !!(opts && opts.fresh) || changed || !arenaHostState.context;
     renderArenaHost(route.hostId, route.context, fresh);
     if (arenaHostState.dismissedFor === route.context && !fresh) {
-      dock.hidden = true; /* clicked away in this section; a new section brings her back */
+      dock.hidden = true; /* sent away in this section; a new section brings her back */
       return;
     }
     dock.hidden = false;
-    if (fresh) arenaHostAnimate(dock);
+    if (fresh) {
+      arenaHostCollect(route.hostId);
+      arenaHostAnimate(dock);
+    }
   }
-  /* No host controls: she just appears and speaks. Clicking the character
-     herself makes her disappear (for that section). */
+  /* Taps: the character reacts (double-tap for her secret), chat answers and
+     poll votes ride their chips, and tapping her bubble — anywhere but a
+     link — sends her off with a goodbye wave for this section. */
+  var arenaHostTapAt = 0;
   document.addEventListener('click', function (e) {
-    if (!e.target.closest || !e.target.closest('[data-host-dismiss]')) return;
-    var dock = document.querySelector('[data-arena-host]');
-    arenaHostSetDismissed(arenaHostState.context === 'hidden' ? 'home' : (arenaHostState.context || arenaHostContext(location.pathname).context));
-    if (dock) dock.hidden = true;
+    var target = e.target;
+    if (!target.closest) return;
+    var answerBtn = target.closest('[data-host-answer]');
+    if (answerBtn) {
+      var chat = arenaHostState.currentChat;
+      var idx = Number(answerBtn.getAttribute('data-host-answer'));
+      if (chat && chat.answers && chat.answers[idx]) {
+        var answer = chat.answers[idx];
+        var dockA = document.querySelector('[data-arena-host]');
+        var nameA = dockA ? (dockA.getAttribute('data-host-user') || '') : '';
+        clearTimeout(arenaHostState.chatTimer);
+        showHostMessage({ line: arenaHostFill(answer.react || '', nameA), links: answer.href ? [['Take me there', answer.href]] : [], kind: 'chat-react' });
+        if (answer.action === 'guide') arenaHostState.guide = true;
+        if (answer.href) {
+          var href = answer.href;
+          arenaHostState.chatTimer = setTimeout(function () {
+            var a = document.createElement('a');
+            a.href = href;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+          }, 1600);
+        }
+      }
+      return;
+    }
+    var pollBtn = target.closest('[data-host-poll]');
+    if (pollBtn) { arenaHostVote(pollBtn.getAttribute('data-host-poll')); return; }
+    var charBtn = target.closest('[data-host-tap]');
+    if (charBtn) {
+      var dock = document.querySelector('[data-arena-host]');
+      var host = arenaHostState.data && arenaHostState.data.hosts[arenaHostState.hostId];
+      if (!dock || !host) return;
+      clearTimeout(arenaHostState.chatTimer);
+      var name = dock.getAttribute('data-host-user') || '';
+      var lineEl = dock.querySelector('[data-host-line]');
+      var nowMs = Date.now();
+      var dbl = nowMs - arenaHostTapAt < 450;
+      arenaHostTapAt = nowMs;
+      var tapPick = dbl && host.doubleTapLine ? host.doubleTapLine : arenaHostPick(host.tapLines || [], name, lineEl ? lineEl.textContent : '');
+      if (tapPick) showHostMessage({ line: arenaHostFill(tapPick, name), links: [], kind: 'tap' });
+      return;
+    }
+    var bubble = target.closest('[data-host-bubble]');
+    if (bubble && !target.closest('a')) {
+      arenaHostState.guide = false;
+      clearTimeout(arenaHostState.chatTimer);
+      var bdock = document.querySelector('[data-arena-host]');
+      if (!bdock) return;
+      var bhost = arenaHostState.data && arenaHostState.data.hosts[arenaHostState.hostId];
+      var bname = bdock.getAttribute('data-host-user') || '';
+      var bye = bhost ? arenaHostPick(bhost.goodbye || [], bname, '') : null;
+      if (bye && !reduce) showHostMessage({ line: arenaHostFill(bye, bname), links: [], kind: 'goodbye' });
+      arenaHostSetDismissed(arenaHostState.context === 'hidden' ? 'home' : (arenaHostState.context || arenaHostContext(location.pathname).context));
+      if (reduce) { bdock.classList.remove('is-leaving'); bdock.hidden = true; return; }
+      bdock.classList.add('is-leaving');
+      setTimeout(function () { bdock.hidden = true; bdock.classList.remove('is-leaving'); }, 500);
+    }
   });
+  /* Idle nudge: still for a minute on a page and she pipes up once, kindly. */
+  function arenaHostIdleFire() {
+    var dock = document.querySelector('[data-arena-host]');
+    var data = arenaHostState.data;
+    if (!dock || dock.hidden || !data) return;
+    var ctx = arenaHostState.context;
+    if (!ctx || ctx === 'hidden' || arenaHostState.guide || arenaHostState.nudgedFor === ctx) return;
+    var host = data.hosts[arenaHostState.hostId];
+    if (!host) return;
+    var name = dock.getAttribute('data-host-user') || '';
+    var lineEl = dock.querySelector('[data-host-line]');
+    var pick = arenaHostPick((host.nudges && (host.nudges[ctx] || host.nudges.default)) || [], name, lineEl ? lineEl.textContent : '');
+    if (!pick) return;
+    arenaHostState.nudgedFor = ctx;
+    showHostMessage({ line: arenaHostFill(pick, name), links: [], kind: 'nudge' });
+  }
+  function arenaHostIdleReset() {
+    clearTimeout(arenaHostState.idleTimer);
+    arenaHostState.idleTimer = setTimeout(arenaHostIdleFire, HOST_IDLE_MS);
+  }
+  ['pointerdown', 'keydown', 'scroll', 'click'].forEach(function (evt) {
+    window.addEventListener(evt, arenaHostIdleReset, { passive: true });
+  });
+  arenaHostVisit();
   syncArenaHost();
+  arenaHostStamps();
+  arenaHostIdleReset();
+  arenaHostLoadStats();
 
   /* ----- Instant navigation: hover prefetch + fetch/swap + skeletons ----- */
   var main = document.getElementById('content');

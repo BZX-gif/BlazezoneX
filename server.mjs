@@ -20,7 +20,7 @@ import * as cups from './lib/tournament-service.mjs';
 import {calendarFile,cleanQuery,downloadName,parseSheetImport,rankingsCsv,rosterCsv,sheetTemplate,standingsCsv} from './lib/toolkit.mjs';
 import {makeToolkitViews} from './lib/toolkit-views.mjs';
 import {hasOrganizerAccess,hasPlayerAccess,hasStaffAccess,playerRoleSql} from './lib/access.mjs';
-import {arenaHostMarkup,arenaHostStickers} from './lib/arena-hosts.mjs';
+import {arenaHostMarkup,arenaHostStickers,HOST_POLL,pollResultLine} from './lib/arena-hosts.mjs';
 const derive=promisify(scrypt),gzipAsync=promisify(gzipCb),brotliAsync=promisify(brotliCb), now=Date.now, id=randomUUID;
 const esc=(s='')=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uidLink=(uid,label='UID')=>{
@@ -273,6 +273,7 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
  const lookupPlayer=createFreeFireService({fetchImpl:freeFireFetch});
  const lookupPlayerImage=createFreeFireImageService({fetchImpl:freeFireFetch});
  const intelligenceRates=new Map();
+ const hostPollRates=new Map(); // Meera's poll throttle, per player/IP (mirrors intelligenceRates).
  const INTELLIGENCE_MAINTENANCE=Boolean(intelligenceMaintenance); // Injectable; production entry points default to ON.
  // Short-lived, per-instance cache for PUBLIC anonymous HTML only. Requests
  // carrying a session cookie always bypass it, so personalized pages and
@@ -369,6 +370,57 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
    // A banned account is treated as signed out everywhere — belt and braces on top
    // of the session rows that banUser() already deletes.
    if(u&&Number(u.banned))u=null;
+
+   /* Arena-host JSON: signed-in player stats for goal nudges + milestone
+      reactions, and Meera's community poll (seeded counts in the lib plus
+      stored votes). Same-origin, urlencoded POSTs, small and throttled. */
+   const sendJsonHost=(status,body)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(body));};
+   const pollState=async()=>{
+    const rows=await all('SELECT option,count(*) c FROM host_poll_votes GROUP BY option');
+    const counts=HOST_POLL.options.map(o=>o.base);
+    for(const r of rows){const i=Number(r.option);if(counts[i]!=null)counts[i]+=Number(r.c)||0;}
+    let mine=null;
+    if(u){const v=await get('SELECT option FROM host_poll_votes WHERE uid=? ORDER BY created DESC LIMIT 1',u.id);if(v)mine=Number(v.option);}
+    return {counts,total:counts.reduce((a,b)=>a+b,0),mine};
+   };
+   if(path==='/api/host-stats'&&req.method==='GET'){
+    if(!u)return sendJsonHost(401,{error:'Sign in required.'});
+    const career=await get(`SELECT coalesce(sum(r.score),0) points FROM results r JOIN matches m ON m.id=r.mid JOIN tournaments t ON t.id=m.tid WHERE r.uid=? AND t.private=0 AND t.status='Completed'`,u.id);
+    const points=Number(career?.points)||0;
+    let gap=null,rank=null;
+    if(points>0){
+     const above=await get(`SELECT count(*) c FROM (SELECT sum(r.score) pts FROM results r JOIN matches m ON m.id=r.mid JOIN tournaments t ON t.id=m.tid WHERE t.private=0 AND t.status='Completed' GROUP BY r.uid) WHERE pts>?`,points);
+     const greater=Number(above?.c)||0;rank=greater+1;
+     if(greater>0){const nxt=await get(`SELECT min(pts) p FROM (SELECT sum(r.score) pts FROM results r JOIN matches m ON m.id=r.mid JOIN tournaments t ON t.id=m.tid WHERE t.private=0 AND t.status='Completed' GROUP BY r.uid) WHERE pts>?`,points);gap=(Number(nxt?.p)||0)-points;}
+    }
+    const joinsRow=await get('SELECT count(*) c FROM registrations WHERE uid=?',u.id);
+    const soloWins=await all(`SELECT DISTINCT m.tid FROM results r JOIN matches m ON m.id=r.mid JOIN tournaments t ON t.id=m.tid WHERE r.uid=? AND r.position=1 AND t.private=0 AND t.status='Completed'`,u.id);
+    const teamWins=await all(`SELECT DISTINCT m.tid FROM team_results tr JOIN team_members tm ON tm.team_id=tr.team_id JOIN matches m ON m.id=tr.mid JOIN tournaments t ON t.id=m.tid WHERE tm.uid=? AND tr.position=1 AND t.private=0 AND t.status='Completed'`,u.id);
+    const wins=new Set([...soloWins,...teamWins].map(r=>r.tid)).size;
+    const slotRows=await all(`SELECT s.capacity-(SELECT count(*) FROM members WHERE sid=s.id AND status='member') open_slots FROM squads s WHERE s.owner=? AND s.recruiting=1`,u.id);
+    const slots=slotRows.reduce((a,r)=>a+Math.max(0,Number(r.open_slots)||0),0);
+    const me=await get('SELECT created FROM users WHERE id=?',u.id);
+    let anniversary=0;const born=me&&me.created?new Date(me.created):null;
+    if(born){const today=new Date();if(born.getMonth()===today.getMonth()&&born.getDate()===today.getDate()){const yrs=today.getFullYear()-born.getFullYear();if(yrs>=1)anniversary=yrs;}}
+    return sendJsonHost(200,{points,gap,rank,joins:Number(joinsRow?.c)||0,wins,slots,anniversary});
+   }
+   if(path==='/api/host-poll'){
+    if(req.method==='GET'){const s=await pollState();return sendJsonHost(200,{...s,line:s.mine!=null&&HOST_POLL.options[s.mine]?pollResultLine(s.counts,s.mine,{name:u?u.name:''}):null});}
+    if(req.method!=='POST')return sendJsonHost(405,{error:'Method not allowed.'});
+    const expectedHost=origin||`${secure?'https':'http'}://${req.headers.host}`;
+    if(req.headers.origin&&req.headers.origin!==expectedHost)return sendJsonHost(403,{error:'Origin not allowed.'});
+    if(!req.headers['content-type']?.startsWith('application/x-www-form-urlencoded'))return sendJsonHost(415,{error:'Unsupported form type.'});
+    const rateKey=u?u.id:(req.socket.remoteAddress||'unknown'),stamp=now();
+    let rateRec=hostPollRates.get(rateKey);if(!rateRec||rateRec.until<=stamp){if(hostPollRates.size>2000)hostPollRates.clear();rateRec={until:stamp+60000,count:0};hostPollRates.set(rateKey,rateRec);}
+    if(++rateRec.count>10)return sendJsonHost(429,{error:'Too many votes. Try again in a minute.'});
+    let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>1000)return sendJsonHost(413,{error:'Too large.'});}
+    const option=Number(new URLSearchParams(raw).get('option'));
+    if(!Number.isInteger(option)||option<0||option>=HOST_POLL.options.length)return sendJsonHost(400,{error:'Choose a valid poll option.'});
+    if(u){const existing=await get('SELECT option FROM host_poll_votes WHERE uid=? ORDER BY created DESC LIMIT 1',u.id);if(existing){const s=await pollState();return sendJsonHost(200,{...s,line:pollResultLine(s.counts,Number(existing.option),{name:u.name})});}}
+    await run('INSERT INTO host_poll_votes(option,uid,created) VALUES(?,?,?)',option,u?u.id:null,now());
+    const s=await pollState();
+    return sendJsonHost(200,{counts:s.counts,total:s.total,mine:option,line:pollResultLine(s.counts,option,{name:u?u.name:''})});
+   }
    if(req.method==='POST'){
     contentEpoch++;anonPages.clear();
     if(readOnly)fail('This deployment has no persistent database. Account and tournament changes are disabled.',503);
@@ -478,8 +530,8 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
      await atomic(async()=>{
       const t=await tournament(key);if(!t||(t.status==='Draft'&&t.owner!==u.id))fail('Tournament not found.',404);
       const ctx={t,u,f,audit};
-      if(sub==='join')await cups.joinTournament(dbTx,{...ctx,openAt:open});
-      else if(sub==='leave')await cups.leaveTournament(dbTx,{...ctx,openAt:open});
+      if(sub==='join'){await cups.joinTournament(dbTx,{...ctx,openAt:open});redirect=`/tournaments/${key}?saved=1&joined=1`;}
+      else if(sub==='leave'){await cups.leaveTournament(dbTx,{...ctx,openAt:open});redirect=`/tournaments/${key}?saved=1&left=1`;}
       else{
        own(t,u);
        if(sub==='status')await cups.changeStatus(dbTx,{...ctx,openAt:open,approved:cups.isApprovedOrganizer(u)});
@@ -522,7 +574,7 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
        await run('INSERT INTO squads(id,owner,name,description,language,mode,capacity,looking_for,play_time) VALUES(?,?,?,?,?,?,?,?,?)',sid,u.id,text(f,'name',60),text(f,'description',600),text(f,'language',30),mode(f),num(f,'capacity',2,12),lookingFor,text(f,'play_time',80,0));
        await run("INSERT INTO members(sid,uid,status) VALUES(?,?,'member')",sid,u.id);
        await run('UPDATE users SET lft=0 WHERE id=?',u.id);// Captains are in a squad: close their free-agent listing.
-       await audit(u,'create squad',sid);
+       await audit(u,'create squad',sid);next=`/squads/${sid}?saved=1&created=1`;
        return;
       }
       const s=await get('SELECT * FROM squads WHERE id=?',sid);if(!s)fail('Squad not found.',404);
@@ -556,7 +608,7 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
      await atomic(async()=>{await purgePost({run},key);await audit(u,'delete post',key);});
      reclaimSqliteSpace(db);return go('/community?saved=1');
     }
-    if(page==='community'&&!key){await run('INSERT INTO posts(id,uid,body,created) VALUES(?,?,?,?)',id(),u.id,text(f,'body',500),now());return go('/community?saved=1');}
+    if(page==='community'&&!key){await run('INSERT INTO posts(id,uid,body,created) VALUES(?,?,?,?)',id(),u.id,text(f,'body',500),now());return go('/community?saved=1&posted=1');}
     if(page==='report'){const target=text(f,'target',100),[kind,ref]=target.split(':');if(target!=='platform'&&!((kind==='tournament'&&await get("SELECT 1 FROM tournaments WHERE id=? AND status<>'Draft'",ref||''))||(kind==='squad'&&await get('SELECT 1 FROM squads WHERE id=?',ref||''))||(kind==='post'&&await get('SELECT 1 FROM posts WHERE id=? AND hidden=0',ref||''))))fail('Invalid report target.');await atomic(async()=>{if(await get('SELECT 1 FROM reports WHERE uid=? AND target=?',u.id,target))fail('You already reported this item.',409);await run('INSERT INTO reports(id,uid,target,body) VALUES(?,?,?,?)',id(),u.id,target,text(f,'reason',500));});return go('/dashboard?saved=1');}
     if(page==='admin'&&key==='organizers'){
      if(u.role!=='admin')fail('Only platform admins can manage organizer access.',403);

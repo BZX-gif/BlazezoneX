@@ -6,7 +6,7 @@ import {readFileSync,statSync} from 'node:fs';
 import {JSDOM,VirtualConsole} from 'jsdom';
 import {createApp} from '../server.mjs';
 import {loadAssets} from '../lib/media.mjs';
-import {ARENA_HOSTS,HOST_IDS,hostContextForPath,pickHostLine,pickHostMessage,fillHostLine} from '../lib/arena-hosts.mjs';
+import {ARENA_HOSTS,HOST_IDS,HOST_POLL,arenaHostMarkup,hostContextForPath,pickHostLine,pickHostMessage,fillHostLine,seasonalVariantFor,festivalForDate,daypartForHour,pickEventLine,pickTapLine,pickNudgeLine,pickDeepLinkLine,pollResultLine} from '../lib/arena-hosts.mjs';
 
 const PASSWORD='a proper test password';
 const PASS_HASH=`${'0'.repeat(32)}:${'0'.repeat(128)}`;
@@ -29,7 +29,30 @@ test('hosts are three distinct women with lines for every context and small port
   const size=statSync(file).size;
   assert.ok(size>10000&&size<200000,`${host.image} should be a web-sized cut-out (${size} bytes)`);
   assert.equal(readFileSync(file).subarray(0,4).toString('hex'),'89504e47',`${host.image} is a transparent PNG`);
+  // Living-host fields: seasonal outfit, taps, secrets, tips, chats, events…
+  assert.ok(host.seasonal&&host.seasonal.image&&host.seasonal.from&&host.seasonal.to,`${id} needs a seasonal outfit window`);
+  const sBytes=readFileSync(new URL(`../public/${host.seasonal.image}`,import.meta.url));
+  assert.equal(sBytes.subarray(0,4).toString('hex'),'89504e47',`${host.seasonal.image} is a PNG`);
+  assert.equal(sBytes.readUInt32BE(16),host.seasonal.width,`${id} seasonal width matches the file`);
+  assert.equal(sBytes.readUInt32BE(20),640,`${id} seasonal portrait is 640 tall`);
+  assert.ok(sBytes.length<600000,`${host.seasonal.image} stays a reasonable download (${sBytes.length} bytes)`);
+  assert.ok(host.tapLines.length>=3&&host.tapLines.every(l=>l.includes('{name}')),`${id} tap reactions are personalised`);
+  assert.ok(host.doubleTapLine.includes('{name}'),`${id} double-tap secret is personalised`);
+  assert.ok(host.goodbye.length>=2&&host.returning.length>=2,`${id} needs goodbye and returning lines`);
+  for(const dp of ['morning','evening','night'])assert.ok(host.daypart[dp]&&host.daypart[dp].length>=1,`${id} needs ${dp} lines`);
+  for(const f of ['diwali','newyear','eid'])assert.ok(host.festival[f]&&host.festival[f].length>=1,`${id} needs ${f} lines`);
+  assert.ok(host.deepLink.length>=1&&host.deepLink.every(l=>l.includes('{mode}')),`${id} deep-link lines nod at the mode`);
+  assert.ok(host.tips.default&&Object.keys(host.tips).length>=4,`${id} needs contextual tips`);
+  assert.ok(host.chats.length>=2&&host.chats.every(c=>c.text.includes('{name}')&&c.answers.length>=2&&c.answers.every(a=>a.label&&a.react&&(a.href||a.action))),`${id} needs two-way chats`);
+  assert.ok(host.events.won.length>=1&&host.events.rankUp.length>=1&&host.events.anniversary.length>=1,`${id} needs milestone reactions`);
+  assert.ok(host.nudges.default.length>=1,`${id} needs idle nudges`);
+  assert.ok(host.goals.gap[0].includes('{gap}')&&host.goals.slots[0].includes('{slots}'),`${id} goal lines carry stat tokens`);
+  assert.ok(host.crossover.length>=2&&host.crossover.every(c=>HOST_IDS.includes(c.from)&&c.from!==id),`${id} crossover lines come from the other hosts`);
  }
+ assert.ok(ARENA_HOSTS.aanya.events.posted.length>=1&&ARENA_HOSTS.aanya.guide.home&&ARENA_HOSTS.aanya.guide.dashboard,'Aanya needs posted reactions and the guided tour');
+ assert.ok(ARENA_HOSTS.zara.events.joined.length>=1&&ARENA_HOSTS.zara.events.firstJoined.length>=1&&ARENA_HOSTS.zara.events.left.length>=1,'Zara needs lobby reactions');
+ assert.ok(ARENA_HOSTS.meera.events.squadCreated.length>=1&&ARENA_HOSTS.meera.events.squadJoined.length>=1&&ARENA_HOSTS.meera.events.requested.length>=1,'Meera needs squad reactions');
+ assert.ok(HOST_POLL.options.length>=2&&HOST_POLL.options.every(o=>o.base>0)&&HOST_POLL.ask.includes('{name}'),'Meera poll is defined with seeds');
 });
 
 test('route mapping puts Aanya on home, Zara on tournaments and Meera on squads/rankings',()=>{
@@ -75,19 +98,58 @@ test('lines greet guests as Sir, use the first name when known, and never repeat
  // Interaction prompts: a low coin deals a question + tappable links,
  // a high coin deals a plain line; audiences never cross over.
  const seq=vals=>{let i=0;return ()=>vals[Math.min(i++,vals.length-1)];};
- const guestMsg=pickHostMessage('aanya','home',{random:seq([0.1,0])});
+ const jun15=new Date(2026,5,15,10,0);
+ const guestMsg=pickHostMessage('aanya','home',{date:jun15,random:seq([0.9,0.1,0])});
  assert.ok(guestMsg.links.length>=2&&/tour/i.test(guestMsg.line),'guest interaction asks and offers links');
  assert.ok(guestMsg.line.includes('Sir'));
- const signedMsg=pickHostMessage('zara','tournaments',{name:'Aarav',random:seq([0.1,0])});
+ assert.equal(guestMsg.kind,'interaction');
+ const signedMsg=pickHostMessage('zara','tournaments',{name:'Aarav',date:jun15,random:seq([0.9,0.1,0])});
  assert.ok(signedMsg.links.length>=2&&signedMsg.line.includes('Aarav'),'signed-in interaction is personalised');
  assert.ok(!/sign up/i.test(signedMsg.line),'signed-in interaction never pitches signup');
- const plainMsg=pickHostMessage('aanya','home',{name:'Aarav',random:seq([0.9,0])});
+ const plainMsg=pickHostMessage('aanya','home',{name:'Aarav',date:jun15,random:seq([0.9])});
  assert.deepEqual(plainMsg.links,[],'plain appearances carry no interaction links');
+ assert.equal(plainMsg.kind,'line');
  /* If the dealt prompt equals the previous line, she rotates to another
     prompt (still with links) instead of repeating herself or dropping the links. */
- const rotated=pickHostMessage('aanya','home',{random:seq([0.1,0]),avoid:guestMsg.line});
+ const rotated=pickHostMessage('aanya','home',{date:jun15,random:seq([0.9,0.1,0]),avoid:guestMsg.line});
  assert.notEqual(rotated.line,guestMsg.line,'never repeats the previous interaction line');
  assert.ok(rotated.links.length>=2,'rotated interaction still carries links');
+
+ // Richer appearances: festival, returning, chat, tip, crossover, goal, daypart.
+ const festMsg=pickHostMessage('zara','home',{date:new Date(2026,9,25,10,0),random:seq([0.1,0])});
+ assert.equal(festMsg.kind,'festival');assert.match(festMsg.line,/Diwali/);
+ const retMsg=pickHostMessage('meera','home',{date:jun15,returning:true,random:seq([0.1,0])});
+ assert.equal(retMsg.kind,'returning');assert.match(retMsg.line,/Welcome back/);
+ const chatMsg=pickHostMessage('aanya','home',{date:jun15,random:seq([0.05,0])});
+ assert.equal(chatMsg.kind,'chat');assert.ok(chatMsg.chat&&chatMsg.chat.answers.length>=2,'chat carries tappable answers');
+ const tipMsg=pickHostMessage('aanya','squads',{date:jun15,random:seq([0.9,0.9,0.05,0])});
+ assert.equal(tipMsg.kind,'tip');assert.ok(tipMsg.links.length>=1,'tips can carry a useful link');
+ const xoMsg=pickHostMessage('zara','home',{date:jun15,random:seq([0.9,0.9,0.9,0.05,0])});
+ assert.equal(xoMsg.kind,'crossover');assert.match(xoMsg.line,/Meera|Aanya/,'crossover attributes the other host');
+ const goalMsg=pickHostMessage('meera','rankings',{name:'Aarav',date:jun15,stats:{gap:120,slots:2},random:seq([0.9,0.9,0.05,0])});
+ assert.equal(goalMsg.kind,'goal');assert.match(goalMsg.line,/120 points/);assert.ok(goalMsg.line.includes('Aarav'));
+ const dpMsg=pickHostMessage('aanya','home',{date:new Date(2026,5,15,19,0),random:seq([0.9,0.9,0.9,0.9,0.05,0])});
+ assert.equal(dpMsg.kind,'daypart');assert.match(dpMsg.line,/Good evening/);
+
+ // Seasonal outfits, festivals and dayparts key off the date.
+ assert.equal(seasonalVariantFor('meera',new Date(2026,0,15)).image,'host-meera-winter.png');
+ assert.equal(seasonalVariantFor('meera',jun15),null);
+ assert.equal(seasonalVariantFor('zara',new Date(2026,11,28)).image,'host-zara-trophy.png');
+ assert.equal(seasonalVariantFor('aanya',new Date(2026,9,25)).image,'host-aanya-diwali.png');
+ assert.equal(festivalForDate(new Date(2026,11,27)),'newyear');
+ assert.equal(festivalForDate(new Date(2026,9,25)),'diwali');
+ assert.equal(festivalForDate(jun15),null);
+ assert.equal(daypartForHour(9),'morning');assert.equal(daypartForHour(13),'day');
+ assert.equal(daypartForHour(19),'evening');assert.equal(daypartForHour(2),'night');
+
+ // Event, tap, nudge and deep-link pickers.
+ assert.match(pickEventLine('zara','joined',{name:'Aarav',random:()=>0}),/Slot claimed|Aarav/);
+ assert.equal(pickEventLine('aanya','joined',{random:()=>0}),'','hosts without an event pool stay silent');
+ assert.equal(pickTapLine('meera',{name:'Aarav',doubleTap:true}),fillHostLine(ARENA_HOSTS.meera.doubleTapLine,'Aarav'));
+ assert.ok(ARENA_HOSTS.aanya.tapLines.map(l=>fillHostLine(l,'')).includes(pickTapLine('aanya',{random:()=>0.99})));
+ assert.match(pickNudgeLine('aanya','home',{random:()=>0}),/Take your time/);
+ assert.match(pickDeepLinkLine('zara','Duo',{name:'Aarav',random:()=>0}),/Duo/);
+ assert.match(pollResultLine([413,287,201],0,{name:'Aarav',random:()=>0}),/Pochinok/);
 });
 
 async function boot(t){
@@ -108,7 +170,7 @@ const hostOf=html=>({
  context:html.match(/data-arena-host data-host-context="([^"]+)"/)?.[1],
  user:html.match(/data-host-user="([^"]*)"/)?.[1],
  name:html.match(/data-host-role>([^<·]+)/)?.[1]?.trim(),
- line:html.match(/data-host-line>([^<]+)</)?.[1],
+ line:html.match(/data-host-line[^>]*>([^<]+)</)?.[1],
  photo:html.match(/data-host-photo src="([^"]+)"/)?.[1],
  cta:/data-host-cta href="\/signup">/.test(html),
  ctaHidden:/data-host-cta href="\/signup" hidden/.test(html),
@@ -123,12 +185,23 @@ test('SSR greets with the right host per page without disturbing the page itself
  const homeHtml=await html('/');
  const home=hostOf(homeHtml);
  assert.equal(home.name,'Aanya');assert.equal(home.context,'home');assert.equal(home.hidden,false);
- assert.match(home.line,/Sir/,'guests are greeted warmly as Sir');
- assert.match(home.photo,/^\/host-aanya\.png\?v=[a-f0-9]{10}$/);
+ /* The first-paint line is always a real, guest-safe filled line (greetings
+    address guests as Sir; tips/chats/crossovers are named content). */
+ const guestPool=new Set();
+ {const h=ARENA_HOSTS.aanya,push=s=>guestPool.add(fillHostLine(s,''));
+  h.lines.home.forEach(push);h.guestLines.forEach(push);
+  h.interactions.forEach(i=>push(i.text));h.guestInteractions.forEach(i=>push(i.text));
+  (h.tips.home||[]).forEach(t=>push(t.text));h.chats.forEach(c=>push(c.text));
+  Object.values(h.festival).flat().forEach(push);h.returning.forEach(push);
+  Object.values(h.daypart).flat().forEach(push);h.crossover.forEach(c=>push(c.text));}
+ const homeLine=home.line.replace(/&#39;/g,"'").replace(/&quot;/g,'"').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');
+ assert.ok(guestPool.has(homeLine),'guests are greeted warmly as Sir (or with named guest-safe content)');
+ assert.match(home.photo,/^\/host-aanya(-diwali)?\.png\?v=[a-f0-9]{10}$/);
  assert.equal(home.docks,1);assert.equal(home.h1,1,'dock adds no second h1');
  assert.equal(home.cta,true,'guests are offered the Sign up button');
  assert.equal(home.controls,0,'no host control buttons are rendered');
- assert.equal((homeHtml.match(/class="host-sticker /g)||[]).length,3,'three host stickers at the page end');
+ assert.equal((homeHtml.match(/data-sticker-host=/g)||[]).length,3,'three host stickers at the page end');
+ assert.match(homeHtml,/data-secret-sticker hidden/,'the secret sticker starts hidden');
  for(const id of HOST_IDS){
   assert.match(homeHtml,new RegExp(`href="${ARENA_HOSTS[id].sticker.href.replace(/\//g,'\\/')}"`));
   assert.ok(homeHtml.includes(ARENA_HOSTS[id].sticker.message.replace(/'/g,'&#39;')),'sticker message is on the page');
@@ -136,7 +209,7 @@ test('SSR greets with the right host per page without disturbing the page itself
 
  const arena=hostOf(await html('/tournaments'));
  assert.equal(arena.name,'Zara');assert.equal(arena.context,'tournaments');
- assert.match(arena.photo,/host-zara\.png/);
+ assert.match(arena.photo,/host-zara(-trophy)?\.png/);
 
  assert.equal(hostOf(await html('/squads')).name,'Meera');
  assert.equal(hostOf(await html('/rankings')).name,'Meera');
@@ -157,7 +230,18 @@ test('SSR greets with the right host per page without disturbing the page itself
  const fan=user('aarav','Aarav Shah');
  const dash=hostOf(await html('/dashboard',fan.cookie));
  assert.equal(dash.user,'Aarav');
- assert.match(dash.line,/Aarav/);assert.doesNotMatch(dash.line,/,\s*Sir\./);
+ /* Signed-in first paint is always a real pool line personalised for Aarav
+    (a nameless tip is still his context's content, never a guest greeting). */
+ const signedPool=new Set();
+ {const h=ARENA_HOSTS.aanya,push=s=>signedPool.add(fillHostLine(s,'Aarav Shah'));
+  h.lines.dashboard.forEach(push);h.flirty.forEach(push);
+  h.interactions.forEach(i=>push(i.text));
+  (h.tips.dashboard||[]).forEach(t=>push(t.text));h.chats.forEach(c=>push(c.text));
+  Object.values(h.festival).flat().forEach(push);h.returning.forEach(push);
+  Object.values(h.daypart).flat().forEach(push);h.crossover.forEach(c=>push(c.text));}
+ const dashLine=(dash.line||'').replace(/&#39;/g,"'").replace(/&quot;/g,'"').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');
+ assert.ok(signedPool.has(dashLine),'signed-in players get personalised dashboard lines');
+ assert.doesNotMatch(dash.line,/,\s*Sir\./);
  assert.equal(dash.ctaHidden,true,'signed-in players never see the Sign up button');
  assert.equal(dash.cta,false);
 });
@@ -174,6 +258,15 @@ test('host cut-outs are served as small immutable transparent PNGs',async t=>{
   assert.deepEqual([...bytes.subarray(0,4)],[0x89,0x50,0x4e,0x47],`${id} is a PNG`);
   assert.ok(bytes.length<200000,`${id} cut-out stays light`);
  }
+ for(const id of HOST_IDS){
+  const f=ARENA_HOSTS[id].seasonal.image;
+  const res=await fetch(`${origin}/${f}?v=${version(f)}`);
+  assert.equal(res.status,200,f);
+  assert.equal(res.headers.get('content-type'),'image/png',f);
+  const bytes=Buffer.from(await res.arrayBuffer());
+  assert.deepEqual([...bytes.subarray(0,4)],[0x89,0x50,0x4e,0x47],`${f} is a PNG`);
+  assert.ok(bytes.length<600000,`${f} stays a reasonable download`);
+ }
 });
 
 test('host stage fits the viewport: bubble by her head, size clamps, gentle idle motion',()=>{
@@ -187,6 +280,14 @@ test('host stage fits the viewport: bubble by her head, size clamps, gentle idle
  assert.match(css,/height:min\(178px,32vh\)/,'380px stage shrinks the character to fit');
  assert.match(css,/\.host-sticker\{[^}]*transform:rotate\(/,'stickers are tilted');
  assert.match(css,/\.arena-host-link\{/,'interaction prompts have tappable link chips');
+ assert.match(css,/arena-host-aanya-in/,'Aanya has a signature entrance');
+ assert.match(css,/arena-host-zara-in/,'Zara sparkle-slides in');
+ assert.match(css,/arena-host-meera-in/,'Meera floats in');
+ assert.match(css,/\.arena-host\.is-leaving \.arena-host-stage\{animation:arena-host-out/,'dismissal plays a goodbye wave');
+ assert.match(css,/arena-host-wave/,'her photo waves goodbye');
+ assert.match(css,/\.host-sticker\.is-collected::after\{content:"COLLECTED"/,'collected stickers get a stamp');
+ assert.match(css,/\.host-sticker\.sticker-secret\{/,'the secret sticker has its golden card');
+ assert.match(css,/\.arena-host-link\.is-answer\{/,'chat answers and poll votes are tappable chips');
 });
 
 async function waitFor(fn,timeout=4000){
@@ -195,17 +296,20 @@ async function waitFor(fn,timeout=4000){
  assert.fail('Timed out waiting for browser state');
 }
 
-test('in the browser hosts appear and speak with no buttons, invite guests to sign up, and vanish when clicked',async t=>{
+test('in the browser hosts appear and speak with no buttons, invite guests to sign up, react to taps and wave off when dismissed',async t=>{
  const {html,origin}=await boot(t);
  const errors=[],vc=new VirtualConsole();vc.on('jsdomError',e=>errors.push(e));
  const dom=new JSDOM(await html('/'),{url:origin+'/',runScripts:'outside-only',pretendToBeVisual:true,virtualConsole:vc});
  const w=dom.window;w.scrollTo=()=>{};w.matchMedia=()=>({matches:false,addEventListener(){},removeEventListener(){}});
+ w.__bzxHostNow=new Date(2026,5,15,10,0).getTime(); /* hermetic clock: no festival flavour */
+ w.Math.random=()=>0.9; /* plain pool: greetings always address guests as Sir */
  w.fetch=async url=>fetch(new URL(url,w.location.href));
  w.eval(script);t.after(()=>{w.close();assert.deepEqual(errors,[]);});
  const dock=()=>w.document.querySelector('[data-arena-host]');
  const line=()=>w.document.querySelector('[data-host-line]').textContent;
  const name=()=>w.document.querySelector('[data-host-role]').textContent.split(' ·')[0];
  const cta=()=>w.document.querySelector('[data-host-cta]');
+ const filledTap=(id,who='')=>ARENA_HOSTS[id].tapLines.map(l=>fillHostLine(l,who));
  assert.equal(name(),'Aanya');
  assert.match(line(),/Sir/,'guests are greeted as Sir');
  assert.equal(cta().hidden,false,'guests see the Sign up button in her message');
@@ -214,12 +318,21 @@ test('in the browser hosts appear and speak with no buttons, invite guests to si
  assert.equal(w.document.querySelector('[data-host-pick]'),null,'no host-switch buttons');
  assert.equal(w.document.querySelector('[data-host-hide]'),null,'no Hide button');
  assert.equal(w.document.querySelector('[data-host-show]'),null,'no reopen button');
- assert.equal(w.document.querySelector('[data-host-dismiss]').tagName,'BUTTON','clicking the character dismisses her');
+ assert.equal(w.document.querySelector('[data-host-tap]').tagName,'BUTTON','the character is the tap target');
+ assert.match(w.document.querySelector('[data-host-tap]').getAttribute('aria-label'),/reaction/i,'the tap purpose is announced');
  const firstLine=line();
 
- // Clicking the character herself makes her disappear.
+ // Tapping the character earns a tap-only reaction; she stays.
  w.document.querySelector('[data-host-photo]').click();
- assert.equal(dock().hidden,true,'host disappears when clicked');
+ assert.equal(dock().hidden,false,'tapping her does not dismiss her');
+ assert.ok(filledTap('aanya').includes(line()),'a tap reaction line is dealt');
+ assert.notEqual(line(),firstLine);
+
+ // Tapping her bubble (anywhere but a link) sends her off with a goodbye wave.
+ w.document.querySelector('[data-host-bubble]').click();
+ assert.ok(ARENA_HOSTS.aanya.goodbye.map(l=>fillHostLine(l,'')).includes(line()),'a goodbye line is dealt as she leaves');
+ assert.ok(dock().classList.contains('is-leaving'),'the goodbye wave begins');
+ await waitFor(()=>dock().hidden===true);
 
  // Clicking Tournaments brings Zara in with a fresh line (guest CTA still shown).
  w.document.querySelector('.site-nav a[href="/tournaments"]').dispatchEvent(new w.MouseEvent('click',{bubbles:true,cancelable:true,button:0}));
@@ -227,12 +340,15 @@ test('in the browser hosts appear and speak with no buttons, invite guests to si
  assert.equal(dock().getAttribute('data-host-context'),'tournaments');
  assert.ok(line().length>10&&line()!==firstLine,'each appearance deals a fresh line');
  assert.equal(cta().hidden,false);
- assert.match(w.document.querySelector('[data-host-photo]').getAttribute('src'),/host-zara\.png/);
+ assert.match(w.document.querySelector('[data-host-photo]').getAttribute('src'),/host-zara(-trophy)?\.png/);
 
- // Clicking Zara makes her disappear; re-tapping Tournaments brings her back fresh.
+ // Tapping Zara reacts; tapping her bubble dismisses her; re-tapping Tournaments brings her back fresh.
+ w.document.querySelector('[data-host-tap]').click();
+ assert.equal(dock().hidden,false);
+ assert.ok(filledTap('zara').includes(line()),'Zara reacts to a tap');
  const zaraLine=line();
- w.document.querySelector('[data-host-dismiss]').click();
- assert.equal(dock().hidden,true);
+ w.document.querySelector('[data-host-bubble]').click();
+ await waitFor(()=>dock().hidden===true);
  w.document.querySelector('.site-nav a[href="/tournaments"]').dispatchEvent(new w.MouseEvent('click',{bubbles:true,cancelable:true,button:0}));
  await waitFor(()=>!dock().hidden&&name()==='Zara');
  assert.notEqual(line(),zaraLine,'returning deals a different line');
@@ -250,7 +366,8 @@ test('sometimes the host asks to interact: tappable suggestion links appear in h
  const dom=new JSDOM(await html('/'),{url:origin+'/',runScripts:'outside-only',pretendToBeVisual:true,virtualConsole:vc});
  const w=dom.window;w.scrollTo=()=>{};w.matchMedia=()=>({matches:false,addEventListener(){},removeEventListener(){}});
  w.fetch=async url=>fetch(new URL(url,w.location.href));
- w.Math.random=()=>0.05; /* low coin: deal an interaction prompt */
+ w.__bzxHostNow=new Date(2026,5,15,10,0).getTime(); /* neutral date: no festival flavour */
+ w.Math.random=seqRandom([0.9,0.05,0]); /* skip the chat roll, then deal an interaction prompt */
  w.eval(script);t.after(()=>{w.close();assert.deepEqual(errors,[]);});
  const linksBox=w.document.querySelector('[data-host-links]');
  assert.equal(linksBox.hidden,false,`interaction links are showing (rand=${w.Math.random()}, line=${w.document.querySelector('[data-host-line]').textContent}, box=${linksBox.innerHTML})`);
@@ -269,9 +386,234 @@ test('signed-in visitors get personalised welcomes and no Sign up button',async 
  const dom=new JSDOM(await html('/',fan.cookie),{url:origin+'/',runScripts:'outside-only',pretendToBeVisual:true,virtualConsole:vc});
  const w=dom.window;w.scrollTo=()=>{};w.matchMedia=()=>({matches:false,addEventListener(){},removeEventListener(){}});
  w.fetch=async url=>fetch(new URL(url,w.location.href));
+ w.__bzxHostNow=new Date(2026,5,15,10,0).getTime();w.Math.random=()=>0.9; /* plain pool: name always lands */
  w.eval(script);t.after(()=>{w.close();assert.deepEqual(errors,[]);});
  assert.match(w.document.querySelector('[data-host-line]').textContent,/Aarav/);
  assert.doesNotMatch(w.document.querySelector('[data-host-line]').textContent,/,\s*Sir\./);
  assert.equal(w.document.querySelector('[data-host-cta]').hidden,true,'no signup prompt once signed in');
  assert.deepEqual(errors,[]);
+});
+
+function seqRandom(vals){let i=0;return()=>vals[Math.min(i++,vals.length-1)];}
+const NEUTRAL_NOW=new Date(2026,5,15,10,0).getTime(); /* plain June morning: no festival, daypart=morning */
+function neutralWindow(w){
+ w.__bzxHostNow=NEUTRAL_NOW;
+ w.scrollTo=()=>{};w.matchMedia=()=>({matches:false,addEventListener(){},removeEventListener(){}});
+}
+function jsdomFor(t,page,url){
+ const errors=[],vc=new VirtualConsole();vc.on('jsdomError',e=>errors.push(e));
+ return {errors,dom:new JSDOM(page,{url,runScripts:'outside-only',pretendToBeVisual:true,virtualConsole:vc})};
+}
+
+test('double-tapping the character deals her secret line',async t=>{
+ const {html,origin}=await boot(t);
+ const {dom,errors}=jsdomFor(t,await html('/'),origin+'/');
+ const w=dom.window;neutralWindow(w);
+ w.fetch=async url=>fetch(new URL(url,w.location.href));
+ w.Math.random=()=>0.9;
+ w.eval(script);t.after(()=>{w.close();assert.deepEqual(errors,[]);});
+ const btn=w.document.querySelector('[data-host-tap]');
+ btn.click();btn.click();
+ assert.equal(w.document.querySelector('[data-host-line]').textContent,fillHostLine(ARENA_HOSTS.aanya.doubleTapLine,''),'double-tap deals the secret line');
+});
+
+test('two-way chats: she asks, answers react, and Aanya can guide the tour',async t=>{
+ const {html,origin}=await boot(t);
+ /* The server could coincidentally deal the same chat first; refetch until it doesn't. */
+ let page=await html('/'),guard=0;
+ while(page.includes(fillHostLine(ARENA_HOSTS.aanya.chats[0].text,''))&&guard++<10)page=await html('/');
+ const {dom,errors}=jsdomFor(t,page,origin+'/');
+ const w=dom.window;neutralWindow(w);
+ w.fetch=async url=>fetch(new URL(url,w.location.href));
+ w.Math.random=seqRandom([0.05,0]); /* deal chat #0 (the grand tour) */
+ w.eval(script);t.after(()=>{w.close();assert.deepEqual(errors,[]);});
+ const line=()=>w.document.querySelector('[data-host-line]').textContent;
+ assert.match(line(),/show you around/i,'the grand-tour chat is dealt');
+ const answers=[...w.document.querySelectorAll('[data-host-answer]')];
+ assert.equal(answers.length,2,'both answers are tappable chips');
+ assert.equal(answers[0].textContent,'Show me around');
+ answers[0].click();
+ assert.match(line(),/Follow me/,'she reacts to the answer');
+ // Guided: navigation now deals her tour lines per stop.
+ w.document.querySelector('.site-nav a[href="/tournaments"]').dispatchEvent(new w.MouseEvent('click',{bubbles:true,cancelable:true,button:0}));
+ await waitFor(()=>line().includes("Zara's Tournament Arena"));
+ w.document.querySelector('.arena-host-links a').click();
+ await waitFor(()=>line().includes("Meera's domain"));
+ // Tapping her bubble ends the tour and dismisses her.
+ w.document.querySelector('[data-host-bubble]').click();
+ await waitFor(()=>w.document.querySelector('[data-arena-host]').hidden===true);
+ assert.deepEqual(errors,[]);
+});
+
+test('Meera\'s poll: tappable votes in the bubble, counted by the server',async t=>{
+ const {html,origin}=await boot(t);
+ const {dom,errors}=jsdomFor(t,await html('/community'),origin+'/community');
+ const w=dom.window;neutralWindow(w);
+ w.fetch=async(url,init)=>fetch(new URL(url,w.location.href),init);
+ w.Math.random=seqRandom([0.05]); /* first roll deals the poll on the community page */
+ w.eval(script);t.after(()=>{w.close();assert.deepEqual(errors,[]);});
+ const line=()=>w.document.querySelector('[data-host-line]').textContent;
+ assert.match(line(),/Meera is asking/,'the poll question is dealt');
+ const opts=[...w.document.querySelectorAll('[data-host-poll]')];
+ assert.deepEqual(opts.map(b=>b.textContent),HOST_POLL.options.map(o=>o.label),'poll options are chips');
+ opts[0].click();
+ await waitFor(()=>/players picked Pochinok|% chose Pochinok/.test(line()));
+ assert.match(line(),/Pochinok/,'results line reports the vote');
+ assert.equal(JSON.parse(w.localStorage.getItem(`bzx-host-poll-${HOST_POLL.id}`)).option,0,'the vote is remembered in this browser');
+ assert.deepEqual(errors,[]);
+});
+
+test('returning visitors are welcomed back and the streak grows',async t=>{
+ const {html,origin}=await boot(t);
+ const {dom,errors}=jsdomFor(t,await html('/'),origin+'/');
+ const w=dom.window;neutralWindow(w);
+ const d=new Date(NEUTRAL_NOW);d.setDate(d.getDate()-1);
+ const pad=n=>String(n).padStart(2,'0');
+ w.localStorage.setItem('bzx-host-visits',JSON.stringify({d:`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`,s:2}));
+ w.fetch=async url=>fetch(new URL(url,w.location.href));
+ w.Math.random=seqRandom([0.1,0]); /* deal the returning welcome */
+ w.eval(script);t.after(()=>{w.close();assert.deepEqual(errors,[]);});
+ assert.match(w.document.querySelector('[data-host-line]').textContent,/Welcome back/,'a returning line is dealt');
+ assert.equal(JSON.parse(w.localStorage.getItem('bzx-host-visits')).s,3,'the streak grew to three days');
+});
+
+test('footer stickers collect as sections are visited; the secret sticker unlocks all three',async t=>{
+ const {html,origin}=await boot(t);
+ const page=await html('/');
+ const mk=seed=>{
+  const {dom,errors}=jsdomFor(t,page,origin+'/');
+  const w=dom.window;neutralWindow(w);
+  if(seed)w.localStorage.setItem('bzx-host-stickers',JSON.stringify(seed));
+  w.fetch=async url=>fetch(new URL(url,w.location.href));
+  w.eval(script);
+  return {w,errors,close:()=>w.close()};
+ };
+ const seeded=mk(['zara','meera']);
+ assert.ok(seeded.w.document.querySelector('[data-sticker-host="aanya"]').classList.contains('is-collected'),'home visit collects Aanya');
+ assert.ok(seeded.w.document.querySelector('[data-sticker-host="zara"]').classList.contains('is-collected'),'seeded Zara stays collected');
+ assert.equal(seeded.w.document.querySelector('[data-secret-sticker]').hidden,false,'all three collected reveals the secret sticker');
+ seeded.close();
+ const fresh=mk(null);
+ assert.ok(fresh.w.document.querySelector('[data-sticker-host="aanya"]').classList.contains('is-collected'),'first visit collects only the current host');
+ assert.equal(fresh.w.document.querySelector('[data-sticker-host="zara"]').classList.contains('is-collected'),false);
+ assert.equal(fresh.w.document.querySelector('[data-secret-sticker]').hidden,true,'secret stays hidden until the album is complete');
+ fresh.close();
+ assert.deepEqual(seeded.errors,[]);assert.deepEqual(fresh.errors,[]);
+});
+
+test('idle on a page and she pipes up once with a contextual nudge',async t=>{
+ const {html,origin}=await boot(t);
+ const {dom,errors}=jsdomFor(t,await html('/'),origin+'/');
+ const w=dom.window;neutralWindow(w);
+ w.__bzxHostIdleMs=40;
+ w.fetch=async url=>fetch(new URL(url,w.location.href));
+ w.Math.random=()=>0.9;
+ w.eval(script);t.after(()=>{w.close();assert.deepEqual(errors,[]);});
+ const line=()=>w.document.querySelector('[data-host-line]').textContent;
+ await waitFor(()=>line()===fillHostLine(ARENA_HOSTS.aanya.nudges.home[0],''));
+ assert.deepEqual(errors,[]);
+});
+
+test('success flags deal event reactions (first lobby) and are stripped from the URL',async t=>{
+ const {html,origin}=await boot(t);
+ const {dom,errors}=jsdomFor(t,await html('/tournaments'),origin+'/tournaments?joined=1');
+ const w=dom.window;neutralWindow(w);
+ w.fetch=async url=>fetch(new URL(url,w.location.href));
+ w.Math.random=()=>0.5;
+ w.eval(script);t.after(()=>{w.close();assert.deepEqual(errors,[]);});
+ const line=w.document.querySelector('[data-host-line]').textContent;
+ assert.match(line,/first lobby|First registration/i,'her first-lobby reaction is dealt');
+ assert.ok(!w.location.search.includes('joined'),'the one-shot flag is stripped');
+});
+
+test('deep links earn a knowing nod (?mode=Duo)',async t=>{
+ const {html,origin}=await boot(t);
+ const {dom,errors}=jsdomFor(t,await html('/tournaments'),origin+'/tournaments?mode=Duo');
+ const w=dom.window;neutralWindow(w);
+ w.fetch=async url=>fetch(new URL(url,w.location.href));
+ w.Math.random=seqRandom([0.05,0]);
+ w.eval(script);t.after(()=>{w.close();assert.deepEqual(errors,[]);});
+ assert.match(w.document.querySelector('[data-host-line]').textContent,/Duo queue recognised/);
+});
+
+async function statsDom(t,{snap,stats}){
+ const {html,origin,user}=await boot(t);
+ const fan=user('aarav','Aarav Shah');
+ const page=await html('/rankings',fan.cookie);
+ const {dom,errors}=jsdomFor(t,page,origin+'/rankings');
+ const w=dom.window;neutralWindow(w);
+ if(snap)w.localStorage.setItem('bzx-host-snap',JSON.stringify(snap));
+ /* Phase-based rolls: plain 0.9s (skip every stage) until the stats call,
+    then the exact goal sequence. Immune to how many rolls dealt earlier. */
+ let phase=0;
+ const statsRolls=seqRandom([0.9,0.9,0.05,0]);
+ w.Math.random=()=>phase===0?0.9:statsRolls();
+ w.fetch=async(url,init)=>{if(String(url).includes('/api/host-stats')){phase=1;return {ok:true,json:async()=>stats};}return fetch(new URL(url,w.location.href),init);};
+ w.eval(script);t.after(()=>{w.close();assert.deepEqual(errors,[]);});
+ return {w,line:()=>w.document.querySelector('[data-host-line]').textContent,errors};
+}
+
+test('signed-in goal nudges use real stats (120 points to the next name up)',async t=>{
+ const {line,errors}=await statsDom(t,{snap:{points:500,wins:1},stats:{points:500,gap:120,rank:4,slots:2,joins:3,wins:1,anniversary:0}});
+ await waitFor(()=>/120 points/.test(line()));
+ assert.deepEqual(errors,[]);
+});
+
+test('a new win since the last visit earns a milestone reaction',async t=>{
+ const {line,errors}=await statsDom(t,{snap:{points:500,wins:0},stats:{points:640,gap:120,rank:4,slots:2,joins:3,wins:1,anniversary:0}});
+ await waitFor(()=>/verified win|Victory recorded/.test(line()));
+ assert.deepEqual(errors,[]);
+});
+
+test('the poll endpoint counts votes, keeps one vote per signed-in player and rejects junk',async t=>{
+ const {origin,user}=await boot(t);
+ const fan=user('aarav','Aarav Shah');
+ const state=async(cookie='')=>{const r=await fetch(origin+'/api/host-poll',{headers:{cookie}});assert.equal(r.status,200);return r.json();};
+ const vote=async(body,cookie='')=>fetch(origin+'/api/host-poll',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded',cookie},body});
+ let s=await state();
+ assert.deepEqual(s.counts,HOST_POLL.options.map(o=>o.base),'seeded counts on day one');
+ assert.equal(s.total,900);assert.equal(s.mine,null);assert.equal(s.line,null);
+ let r=await vote('option=1');assert.equal(r.status,200);
+ let j=await r.json();assert.equal(j.counts[1],HOST_POLL.options[1].base+1);assert.equal(j.mine,1);assert.match(j.line,/Riverside/);
+ r=await vote('option=9');assert.equal(r.status,400,'out-of-range option rejected');
+ r=await vote('option=abc');assert.equal(r.status,400,'non-numeric option rejected');
+ r=await vote('option=0',fan.cookie);j=await r.json();assert.equal(j.mine,0);assert.equal(j.counts[0],HOST_POLL.options[0].base+1);
+ r=await vote('option=2',fan.cookie);j=await r.json();assert.equal(j.mine,0,'a second signed-in vote does not move');assert.deepEqual(j.counts,[HOST_POLL.options[0].base+1,HOST_POLL.options[1].base+1,HOST_POLL.options[2].base]);
+ s=await state(fan.cookie);assert.equal(s.mine,0);assert.match(s.line,/Pochinok/);
+});
+
+test('host-stats serves the signed-in player\'s real points, gap, joins, wins and squad seats',async t=>{
+ const {db,origin,user}=await boot(t);
+ const guest=await fetch(origin+'/api/host-stats');assert.equal(guest.status,401,'guests get no stats');
+ const fan=user('aarav','Aarav Shah');
+ const get=async()=>{const r=await fetch(origin+'/api/host-stats',{headers:{cookie:fan.cookie}});assert.equal(r.status,200);return r.json();};
+ assert.deepEqual(await get(),{points:0,gap:null,rank:null,joins:0,wins:0,slots:0,anniversary:0});
+ const org=user('hostorg','Host Org','organizer');
+ db.prepare("UPDATE users SET org_name='Arena Host',org_status='approved' WHERE id=?").run(org.uid);
+ const rival=user('rival','Rival Ray');
+ const tid=randomUUID(),mid=randomUUID();
+ db.prepare("INSERT INTO tournaments(id,owner,title,description,mode,starts,deadline,capacity,rules,status,created,code,private,entry_type) VALUES(?,?,?,?,?,?,?,?,?,'Completed',?,?,0,'solo')")
+  .run(tid,org.uid,'Done Cup','Finished','Solo',Date.now()-3600000,Date.now()-7200000,48,'Play fair',Date.now(),'DONE01');
+ db.prepare('INSERT INTO matches(id,tid,title,starts,room,kill_points,placement) VALUES(?,?,?,?,?,?,?)').run(mid,tid,'Match 1',Date.now()-3600000,'','1','10');
+ db.prepare('INSERT INTO results(mid,uid,position,kills,score,submitted,submitter) VALUES(?,?,?,?,?,?,?)').run(mid,rival.uid,1,5,220,Date.now(),org.uid);
+ db.prepare('INSERT INTO results(mid,uid,position,kills,score,submitted,submitter) VALUES(?,?,?,?,?,?,?)').run(mid,fan.uid,2,3,100,Date.now(),org.uid);
+ db.prepare('INSERT INTO registrations(tid,uid) VALUES(?,?)').run(tid,fan.uid);
+ const sid=randomUUID();
+ db.prepare('INSERT INTO squads(id,owner,name,description,language,mode,capacity,recruiting) VALUES(?,?,?,?,?,?,?,1)').run(sid,fan.uid,'Fan Squad','d','English','Squad',4);
+ db.prepare("INSERT INTO members(sid,uid,status,invited) VALUES(?,?, 'member',0)").run(sid,fan.uid);
+ const s=await get();
+ assert.equal(s.points,100);assert.equal(s.gap,120);assert.equal(s.rank,2);
+ assert.equal(s.joins,1);assert.equal(s.wins,0);assert.equal(s.slots,3);
+});
+
+test('seasonal outfits swap by date in the server markup',()=>{
+ const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+ const version=()=>'v123456789';
+ const photoOf=html=>html.match(/data-host-photo src="([^"]+)"/)?.[1]||'';
+ const jan=arenaHostMarkup({path:'/squads',esc,version,now:new Date(2026,0,15,10,0)});
+ assert.match(photoOf(jan),/host-meera-winter\.png\?v=v123456789/,'January shows winter Meera');
+ const jun=arenaHostMarkup({path:'/squads',esc,version,now:new Date(2026,5,15,10,0)});
+ assert.match(photoOf(jun),/^\/host-meera\.png\?v=v123456789$/,'June shows the classic Meera');
+ const xmas=arenaHostMarkup({path:'/tournaments',esc,version,now:new Date(2026,11,28,10,0)});
+ assert.match(photoOf(xmas),/host-zara-trophy\.png/,'New Year week shows trophy Zara');
 });
