@@ -20,7 +20,7 @@ import * as cups from './lib/tournament-service.mjs';
 import {calendarFile,cleanQuery,downloadName,parseSheetImport,rankingsCsv,rosterCsv,sheetTemplate,standingsCsv} from './lib/toolkit.mjs';
 import {makeToolkitViews} from './lib/toolkit-views.mjs';
 import {hasOrganizerAccess,hasPlayerAccess,hasStaffAccess,playerRoleSql} from './lib/access.mjs';
-import {arenaHostMarkup} from './lib/arena-hosts.mjs';
+import {arenaHostMarkup,arenaHostStickers} from './lib/arena-hosts.mjs';
 const derive=promisify(scrypt),gzipAsync=promisify(gzipCb),brotliAsync=promisify(brotliCb), now=Date.now, id=randomUUID;
 const esc=(s='')=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uidLink=(uid,label='UID')=>{
@@ -198,6 +198,7 @@ function layout(path,u,body,{baseUrl}){
   <nav class="footer-col" aria-label="Compete"><h2>Compete</h2><a href="/signup">Create free account</a><a href="/organizer">Host a tournament</a><a href="/dashboard">Player dashboard</a><a href="/info/contact">Report an issue</a></nav>
   <nav class="footer-col" aria-label="Company"><h2>Network</h2>${[['about','Our story'],['toolkit','Competitor Toolkit'],['guidelines','Fair play code'],['privacy','Privacy'],['terms','Terms of arena']].map(([p,l])=>`<a href="/info/${p}">${l}</a>`).join('')}</nav>
  </div>
+ ${arenaHostStickers({esc,version})}
  <div class="footer-wordmark" aria-hidden="true">BLAZEZONE<span>X</span></div>
  <div class="footer-base"><span>© ${new Date().getFullYear()} BlazeZoneX · Made for India’s boldest</span><span>Independent gaming community · Not affiliated with Garena</span></div>
 </footer>

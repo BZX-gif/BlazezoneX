@@ -6,7 +6,7 @@ import {readFileSync,statSync} from 'node:fs';
 import {JSDOM,VirtualConsole} from 'jsdom';
 import {createApp} from '../server.mjs';
 import {loadAssets} from '../lib/media.mjs';
-import {ARENA_HOSTS,HOST_IDS,hostContextForPath,pickHostLine,fillHostLine} from '../lib/arena-hosts.mjs';
+import {ARENA_HOSTS,HOST_IDS,hostContextForPath,pickHostLine,pickHostMessage,fillHostLine} from '../lib/arena-hosts.mjs';
 
 const PASSWORD='a proper test password';
 const PASS_HASH=`${'0'.repeat(32)}:${'0'.repeat(128)}`;
@@ -22,6 +22,8 @@ test('hosts are three distinct women with lines for every context and small port
    assert.ok(Array.isArray(host.lines[ctx])&&host.lines[ctx].length>=2,`${id}.${ctx} needs at least two lines`);
   }
   assert.ok(host.flirty.length>=3&&host.flirty.every(l=>l.includes('{name}')),`${id} needs personalised flirty lines`);
+  assert.ok(host.interactions.length>=2&&host.guestInteractions.length>=2,`${id} needs interaction prompts`);
+  assert.ok(host.sticker.message&&host.sticker.href.startsWith('/')&&host.sticker.cta,`${id} needs a page-end sticker message`);
   assert.ok(host.guestLines.length>=2&&host.guestLines.some(l=>/sign up/i.test(l)),`${id} needs sign-up invite lines for guests`);
   const file=new URL(`../public/${host.image}`,import.meta.url);
   const size=statSync(file).size;
@@ -69,6 +71,23 @@ test('lines greet guests as Sir, use the first name when known, and never repeat
   assert.ok([...guest].some(l=>filled(host,'').has(l)),`${id}: guest welcomes include sign-up invites`);
   assert.ok(![...guest].some(l=>filled(host,'Aarav').has(l)&&!/Sir/.test(l)),`${id}: guests never get flirty lines`);
  }
+
+ // Interaction prompts: a low coin deals a question + tappable links,
+ // a high coin deals a plain line; audiences never cross over.
+ const seq=vals=>{let i=0;return ()=>vals[Math.min(i++,vals.length-1)];};
+ const guestMsg=pickHostMessage('aanya','home',{random:seq([0.1,0])});
+ assert.ok(guestMsg.links.length>=2&&/tour/i.test(guestMsg.line),'guest interaction asks and offers links');
+ assert.ok(guestMsg.line.includes('Sir'));
+ const signedMsg=pickHostMessage('zara','tournaments',{name:'Aarav',random:seq([0.1,0])});
+ assert.ok(signedMsg.links.length>=2&&signedMsg.line.includes('Aarav'),'signed-in interaction is personalised');
+ assert.ok(!/sign up/i.test(signedMsg.line),'signed-in interaction never pitches signup');
+ const plainMsg=pickHostMessage('aanya','home',{name:'Aarav',random:seq([0.9,0])});
+ assert.deepEqual(plainMsg.links,[],'plain appearances carry no interaction links');
+ /* If the dealt prompt equals the previous line, she rotates to another
+    prompt (still with links) instead of repeating herself or dropping the links. */
+ const rotated=pickHostMessage('aanya','home',{random:seq([0.1,0]),avoid:guestMsg.line});
+ assert.notEqual(rotated.line,guestMsg.line,'never repeats the previous interaction line');
+ assert.ok(rotated.links.length>=2,'rotated interaction still carries links');
 });
 
 async function boot(t){
@@ -101,13 +120,19 @@ const hostOf=html=>({
 
 test('SSR greets with the right host per page without disturbing the page itself',async t=>{
  const {db,html,origin,user}=await boot(t);
- const home=hostOf(await html('/'));
+ const homeHtml=await html('/');
+ const home=hostOf(homeHtml);
  assert.equal(home.name,'Aanya');assert.equal(home.context,'home');assert.equal(home.hidden,false);
  assert.match(home.line,/Sir/,'guests are greeted warmly as Sir');
  assert.match(home.photo,/^\/host-aanya\.png\?v=[a-f0-9]{10}$/);
  assert.equal(home.docks,1);assert.equal(home.h1,1,'dock adds no second h1');
  assert.equal(home.cta,true,'guests are offered the Sign up button');
  assert.equal(home.controls,0,'no host control buttons are rendered');
+ assert.equal((homeHtml.match(/class="host-sticker /g)||[]).length,3,'three host stickers at the page end');
+ for(const id of HOST_IDS){
+  assert.match(homeHtml,new RegExp(`href="${ARENA_HOSTS[id].sticker.href.replace(/\//g,'\\/')}"`));
+  assert.ok(homeHtml.includes(ARENA_HOSTS[id].sticker.message.replace(/'/g,'&#39;')),'sticker message is on the page');
+ }
 
  const arena=hostOf(await html('/tournaments'));
  assert.equal(arena.name,'Zara');assert.equal(arena.context,'tournaments');
@@ -149,6 +174,19 @@ test('host cut-outs are served as small immutable transparent PNGs',async t=>{
   assert.deepEqual([...bytes.subarray(0,4)],[0x89,0x50,0x4e,0x47],`${id} is a PNG`);
   assert.ok(bytes.length<200000,`${id} cut-out stays light`);
  }
+});
+
+test('host stage fits the viewport: bubble by her head, size clamps, gentle idle motion',()=>{
+ const css=readFileSync(new URL('../public/style.css',import.meta.url),'utf8');
+ assert.match(css,/\.arena-host-photo\{[^}]*height:min\(320px,46vh\)/,'character height is viewport-fitted, never oversized');
+ assert.match(css,/\.arena-host-bubble\{[^}]*align-self:flex-start/,'speech bubble aligns beside her head, not her feet');
+ assert.match(css,/@media\(max-height:560px\)/,'short viewports get a compact host');
+ assert.match(css,/arena-host-float/,'a gentle idle float keeps her alive');
+ assert.match(css,/\.arena-host-char\{animation:none\}/,'idle motion respects reduced-motion');
+ assert.match(css,/@media\(max-width:380px\)/,'very small phones get their own compact host sizing');
+ assert.match(css,/height:min\(178px,32vh\)/,'380px stage shrinks the character to fit');
+ assert.match(css,/\.host-sticker\{[^}]*transform:rotate\(/,'stickers are tilted');
+ assert.match(css,/\.arena-host-link\{/,'interaction prompts have tappable link chips');
 });
 
 async function waitFor(fn,timeout=4000){
@@ -203,6 +241,24 @@ test('in the browser hosts appear and speak with no buttons, invite guests to si
  w.document.querySelector('.brand').dispatchEvent(new w.MouseEvent('click',{bubbles:true,cancelable:true,button:0}));
  await waitFor(()=>name()==='Aanya'&&w.location.pathname==='/');
  assert.equal(dock().hidden,false);
+ assert.deepEqual(errors,[]);
+});
+
+test('sometimes the host asks to interact: tappable suggestion links appear in her bubble',async t=>{
+ const {html,origin}=await boot(t);
+ const errors=[],vc=new VirtualConsole();vc.on('jsdomError',e=>errors.push(e));
+ const dom=new JSDOM(await html('/'),{url:origin+'/',runScripts:'outside-only',pretendToBeVisual:true,virtualConsole:vc});
+ const w=dom.window;w.scrollTo=()=>{};w.matchMedia=()=>({matches:false,addEventListener(){},removeEventListener(){}});
+ w.fetch=async url=>fetch(new URL(url,w.location.href));
+ w.Math.random=()=>0.05; /* low coin: deal an interaction prompt */
+ w.eval(script);t.after(()=>{w.close();assert.deepEqual(errors,[]);});
+ const linksBox=w.document.querySelector('[data-host-links]');
+ assert.equal(linksBox.hidden,false,`interaction links are showing (rand=${w.Math.random()}, line=${w.document.querySelector('[data-host-line]').textContent}, box=${linksBox.innerHTML})`);
+ const hrefs=[...linksBox.querySelectorAll('a')].map(a=>a.getAttribute('href'));
+ assert.ok(hrefs.length>=2,`guest interaction links: ${hrefs}`);
+ /* Either guest prompt is a valid deal (the client rotates away from the
+    server-rendered line when they would collide). */
+ assert.match(w.document.querySelector('[data-host-line]').textContent,/Enjoying the tour|Curious where you stand/);
  assert.deepEqual(errors,[]);
 });
 

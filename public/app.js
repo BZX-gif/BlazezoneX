@@ -143,6 +143,20 @@
     }
     return arenaHostFill(pick, name);
   }
+  function arenaHostMessage(host, context, name, avoid) {
+    var pool = name ? (host.interactions || []) : (host.guestInteractions || []);
+    if (pool.length && Math.random() < 0.38) {
+      /* Never repeat the previous line: if the dealt prompt matches it, rotate
+         to another prompt from the pool instead of dropping to a plain line. */
+      var start = Math.floor(Math.random() * pool.length);
+      for (var i = 0; i < pool.length; i++) {
+        var it = pool[(start + i) % pool.length];
+        var line = arenaHostFill(it.text, name);
+        if (!avoid || line !== avoid) return { line: line, links: it.links || [] };
+      }
+    }
+    return { line: arenaHostLine(host, context, name, avoid), links: [] };
+  }
   function arenaHostAnimate(dock) {
     if (!dock || reduce) return;
     dock.classList.remove('is-showing');
@@ -171,7 +185,22 @@
     if (charBtn) charBtn.setAttribute('aria-label', 'Hide ' + host.name);
     var cta = dock.querySelector('[data-host-cta]');
     if (cta) cta.hidden = !!name;
-    if (lineEl && fresh) lineEl.textContent = arenaHostLine(host, context, name, lineEl.textContent);
+    if (lineEl && fresh) {
+      var msg = arenaHostMessage(host, context, name, lineEl.textContent);
+      lineEl.textContent = msg.line;
+      var linksBox = dock.querySelector('[data-host-links]');
+      if (linksBox) {
+        linksBox.textContent = '';
+        (msg.links || []).forEach(function (pair) {
+          var a = document.createElement('a');
+          a.className = 'arena-host-link';
+          a.href = pair[1];
+          a.textContent = pair[0];
+          linksBox.appendChild(a);
+        });
+        linksBox.hidden = !(msg.links && msg.links.length);
+      }
+    }
     dock.setAttribute('data-host-context', context);
     arenaHostState.hostId = hostId;
     arenaHostState.context = context;
