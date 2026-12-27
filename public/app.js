@@ -1645,14 +1645,30 @@
   var root=document.createElement('div');
   root.className='ann-overlay';root.setAttribute('role','alertdialog');root.setAttribute('aria-modal','true');
   root.setAttribute('aria-label','Announcement: '+a.title);
+  var isChamp=a.kind==='champion'&&Array.isArray(a.winners)&&a.winners.length>0;
   var glow=document.createElement('div');glow.className='ann-glow';glow.setAttribute('aria-hidden','true');root.appendChild(glow);
-  for(var i=0;i<7;i++){
-   var pg=document.createElement('div');pg.className='ann-page';pg.setAttribute('aria-hidden','true');
-   pg.style.left=(3+Math.random()*90).toFixed(1)+'%';
-   pg.style.animationDuration=(8+Math.random()*6).toFixed(2)+'s';
-   pg.style.animationDelay=(-Math.random()*10).toFixed(2)+'s';
-   pg.style.setProperty('--dx',Math.round((Math.random()*2-1)*90)+'px');
-   root.appendChild(pg);
+  if(isChamp){
+   var spotL=document.createElement('div');spotL.className='ann-spot ann-spot-l';spotL.setAttribute('aria-hidden','true');root.appendChild(spotL);
+   var spotR=document.createElement('div');spotR.className='ann-spot ann-spot-r';spotR.setAttribute('aria-hidden','true');root.appendChild(spotR);
+   var COLORS=['#60a5fa','#93c5fd','#f2f7ff','#ffc968','#3b82f6'];
+   for(var i=0;i<26;i++){
+    var cf=document.createElement('span');cf.className='ann-confetti';cf.setAttribute('aria-hidden','true');
+    cf.style.left=(Math.random()*98).toFixed(1)+'%';
+    cf.style.background=COLORS[i%COLORS.length];
+    cf.style.animationDuration=(2.4+Math.random()*1.8).toFixed(2)+'s';
+    cf.style.animationDelay=(-Math.random()*4).toFixed(2)+'s';
+    cf.style.setProperty('--dx',Math.round((Math.random()*2-1)*12)+'vw');
+    root.appendChild(cf);
+   }
+  }else{
+   for(var i=0;i<7;i++){
+    var pg=document.createElement('div');pg.className='ann-page';pg.setAttribute('aria-hidden','true');
+    pg.style.left=(3+Math.random()*90).toFixed(1)+'%';
+    pg.style.animationDuration=(8+Math.random()*6).toFixed(2)+'s';
+    pg.style.animationDelay=(-Math.random()*10).toFixed(2)+'s';
+    pg.style.setProperty('--dx',Math.round((Math.random()*2-1)*90)+'px');
+    root.appendChild(pg);
+   }
   }
   var ticker=document.createElement('div');ticker.className='ann-ticker';ticker.setAttribute('aria-hidden','true');
   var track=document.createElement('div');track.className='ann-ticker-track';
@@ -1662,9 +1678,20 @@
   var stage=document.createElement('div');stage.className='ann-stage';
   var img=document.createElement('img');img.className='ann-victor';img.src='/host-victor-announce.png';img.alt='Victor Kane presenting an announcement with an open palm';stage.appendChild(img);
   var card=document.createElement('div');card.className='ann-card';
-  var isChamp=a.kind==='champion'&&Array.isArray(a.winners)&&a.winners.length>0;
   var eyebrow=document.createElement('p');eyebrow.className='ann-eyebrow';
   eyebrow.textContent=isChamp?(a.winners.length>1?'\u2605 Champion squad \u2605':'\u2605 Solo champion \u2605'):'Breaking announcement';card.appendChild(eyebrow);
+  if(isChamp){
+   var crown=document.createElement('div');crown.className='ann-crown';crown.setAttribute('aria-hidden','true');
+   var cs=document.createElementNS('http://www.w3.org/2000/svg','svg');
+   cs.setAttribute('viewBox','0 0 64 46');cs.setAttribute('aria-hidden','true');
+   var cp=document.createElementNS('http://www.w3.org/2000/svg','path');
+   cp.setAttribute('d','M6 34 L4 13 L18 23 L32 7 L46 23 L60 13 L58 34 Z M8 38 H56 V44 H8 Z');cp.setAttribute('fill','#ffc968');cs.appendChild(cp);
+   [[4,11,3],[32,5,3.6],[60,11,3]].forEach(function(pt){
+    var cc=document.createElementNS('http://www.w3.org/2000/svg','circle');
+    cc.setAttribute('cx',pt[0]);cc.setAttribute('cy',pt[1]);cc.setAttribute('r',pt[2]);cc.setAttribute('fill','#ffd98a');cs.appendChild(cc);
+   });
+   crown.appendChild(cs);card.insertBefore(crown,eyebrow);
+  }
   var title=document.createElement('h2');title.className='ann-title';title.textContent=a.title;card.appendChild(title);
   if(isChamp&&a.winners.length>1){
    var grid=document.createElement('div');grid.className='ann-champ-squad';

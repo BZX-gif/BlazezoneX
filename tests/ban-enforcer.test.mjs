@@ -253,6 +253,10 @@ test('Victor crowns the solo winner, then the squad of four, each click-to-close
  await waitFor(()=>w.document.querySelector('.ann-overlay'));
  assert.equal(w.document.querySelector('.ann-champ-name').textContent,'SoloStar','the solo champion takes the stage alone');
  assert.match(w.document.querySelector('.ann-eyebrow').textContent,/Solo champion/);
+ assert.ok(w.document.querySelectorAll('.ann-confetti').length>=20,'champion confetti rains down');
+ assert.ok(w.document.querySelector('.ann-crown svg'),'the crown drops in');
+ assert.equal(w.document.querySelectorAll('.ann-spot').length,2,'spotlight beams cross the stage');
+ assert.equal(w.document.querySelector('.ann-page'),null,'newspaper pages stand down for a champion');
  w.document.querySelector('.ann-overlay').click();
  await waitFor(()=>w.document.querySelectorAll('.ann-champ-card').length===4);
  assert.match(w.document.querySelector('.ann-eyebrow').textContent,/Champion squad/);
