@@ -181,10 +181,10 @@ test('admins write announcements in the console block and Victor reads them back
  const later=await (await fetch(origin+`/api/announcements?after=${a.id}`)).json();
  assert.deepEqual(later.announcements,[],'a browser that saw it never sees it again');
  const css=await (await fetch(origin+'/style.css')).text();
- assert.ok(css.includes('.ann-overlay')&&css.includes('annRise'),'the gold broadcast styles ship with the site');
+ assert.ok(css.includes('.ann-overlay')&&css.includes('annPageFall')&&css.includes('annFold'),'the premium-blue newspaper styles ship with the site');
 });
 
-test('Victor presents an announcement in gold on a click-to-close screen, exactly once',async t=>{
+test('Victor presents an announcement in premium blue on a click-to-close screen, exactly once',async t=>{
  const {db,origin}=await boot(t);
  db.prepare('INSERT INTO announcements(title,body,by_name,created) VALUES(?,?,?,?)').run('Grand Finals Tonight','Be there at 7 PM sharp — lobby doors open early.','Boss',Date.now());
  const page=await (await fetch(origin+'/')).text();
@@ -199,10 +199,12 @@ test('Victor presents an announcement in gold on a click-to-close screen, exactl
  assert.equal(root.querySelector('.ann-title').textContent,'Grand Finals Tonight');
  assert.match(root.querySelector('.ann-body').textContent,/7 PM/);
  assert.equal(root.querySelector('.ann-victor').getAttribute('src'),'/host-victor-announce.png','Victor presents in his announcing pose');
- assert.ok(root.querySelectorAll('.ann-spark').length>=8,'gold sparks rise around him');
- assert.ok(root.querySelector('.ann-rays'),'rotating gold rays back the screen');
+ assert.ok(root.querySelectorAll('.ann-page').length>=5,'newspaper front pages drift down around him');
+ assert.ok(root.querySelector('.ann-ticker-track'),'a live news ticker runs along the bottom');
+ assert.ok(root.querySelector('.ann-glow'),'a premium blue glow backs the screen');
  assert.equal(w.document.querySelector('.ban-overlay'),null,'the red ban screen stays out of an announcement');
  root.click();
+ assert.ok(root.classList.contains('leaving'),'the fold-away closing animation starts on click');
  await waitFor(()=>!w.document.querySelector('.ann-overlay'));
  assert.equal(w.localStorage.getItem('bzxAnnSeen'),String(db.prepare('SELECT max(id) id FROM announcements').get().id),'only the seen id is remembered');
  w.document.dispatchEvent(new w.Event('visibilitychange'));

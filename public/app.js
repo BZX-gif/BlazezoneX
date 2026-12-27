@@ -1645,18 +1645,24 @@
   var root=document.createElement('div');
   root.className='ann-overlay';root.setAttribute('role','alertdialog');root.setAttribute('aria-modal','true');
   root.setAttribute('aria-label','Announcement: '+a.title);
-  var rays=document.createElement('div');rays.className='ann-rays';rays.setAttribute('aria-hidden','true');root.appendChild(rays);
-  for(var i=0;i<12;i++){
-   var s=document.createElement('span');s.className='ann-spark';s.setAttribute('aria-hidden','true');
-   s.style.left=(4+Math.random()*92).toFixed(1)+'%';
-   s.style.animationDuration=(2.8+Math.random()*2.2).toFixed(2)+'s';
-   s.style.animationDelay=(-Math.random()*4).toFixed(2)+'s';
-   root.appendChild(s);
+  var glow=document.createElement('div');glow.className='ann-glow';glow.setAttribute('aria-hidden','true');root.appendChild(glow);
+  for(var i=0;i<7;i++){
+   var pg=document.createElement('div');pg.className='ann-page';pg.setAttribute('aria-hidden','true');
+   pg.style.left=(3+Math.random()*90).toFixed(1)+'%';
+   pg.style.animationDuration=(8+Math.random()*6).toFixed(2)+'s';
+   pg.style.animationDelay=(-Math.random()*10).toFixed(2)+'s';
+   pg.style.setProperty('--dx',Math.round((Math.random()*2-1)*90)+'px');
+   root.appendChild(pg);
   }
+  var ticker=document.createElement('div');ticker.className='ann-ticker';ticker.setAttribute('aria-hidden','true');
+  var track=document.createElement('div');track.className='ann-ticker-track';
+  var tickText='+++ '+a.title+' +++ '+a.body+' +++ Victor Kane, live from the arena +++ ';
+  for(var t=0;t<2;t++){var sp=document.createElement('span');sp.textContent=tickText;track.appendChild(sp);}
+  ticker.appendChild(track);root.appendChild(ticker);
   var stage=document.createElement('div');stage.className='ann-stage';
   var img=document.createElement('img');img.className='ann-victor';img.src='/host-victor-announce.png';img.alt='Victor Kane presenting an announcement with an open palm';stage.appendChild(img);
   var card=document.createElement('div');card.className='ann-card';
-  var eyebrow=document.createElement('p');eyebrow.className='ann-eyebrow';eyebrow.textContent='Announcement';card.appendChild(eyebrow);
+  var eyebrow=document.createElement('p');eyebrow.className='ann-eyebrow';eyebrow.textContent='Breaking announcement';card.appendChild(eyebrow);
   var title=document.createElement('h2');title.className='ann-title';title.textContent=a.title;card.appendChild(title);
   var body=document.createElement('p');body.className='ann-body';body.textContent=a.body;card.appendChild(body);
   var by=document.createElement('p');by.className='ann-by';by.textContent='Victor Kane'+(a.by?' · sent by '+a.by:'');card.appendChild(by);
@@ -1669,7 +1675,7 @@
    delete pending[a.id];
    if(cursor===null||a.id>cursor){cursor=a.id;markSeen(cursor);}
    root.classList.add('leaving');
-   setTimeout(function(){root.remove();showing=false;next();},320);
+   setTimeout(function(){root.remove();showing=false;next();},480);
   }
   root.addEventListener('click',dismiss);
   showing=true;
