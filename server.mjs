@@ -20,6 +20,7 @@ import * as cups from './lib/tournament-service.mjs';
 import {calendarFile,cleanQuery,downloadName,parseSheetImport,rankingsCsv,rosterCsv,sheetTemplate,standingsCsv} from './lib/toolkit.mjs';
 import {makeToolkitViews} from './lib/toolkit-views.mjs';
 import {hasOrganizerAccess,hasPlayerAccess,hasStaffAccess,playerRoleSql} from './lib/access.mjs';
+import {arenaHostMarkup} from './lib/arena-hosts.mjs';
 const derive=promisify(scrypt),gzipAsync=promisify(gzipCb),brotliAsync=promisify(brotliCb), now=Date.now, id=randomUUID;
 const esc=(s='')=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uidLink=(uid,label='UID')=>{
@@ -200,6 +201,7 @@ function layout(path,u,body,{baseUrl}){
  <div class="footer-wordmark" aria-hidden="true">BLAZEZONE<span>X</span></div>
  <div class="footer-base"><span>© ${new Date().getFullYear()} BlazeZoneX · Made for India’s boldest</span><span>Independent gaming community · Not affiliated with Garena</span></div>
 </footer>
+${arenaHostMarkup({path,userName:u?u.name:'',esc,version})}
 </body>
 </html>`;
 }

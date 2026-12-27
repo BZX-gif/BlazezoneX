@@ -1668,3 +1668,30 @@ body.theme-intelligence{background:#09090a;color:#f5f5f5}body.theme-intelligence
  html:not(.js) .site-nav a{flex-direction:column;gap:5px;padding:9px 3px;font-size:10px;text-align:center;min-width:0}
  html:not(.js) .site-nav a .ic{display:block;width:17px;height:17px}
 }
+
+/* Arena hosts — big transparent characters with a speech bubble (dock sits
+   outside <main>, so no page section ever moves; click the character to
+   dismiss; hidden on workspace pages; no host controls). */
+.arena-host{position:fixed;right:14px;bottom:0;z-index:90;width:min(440px,calc(100vw - 24px));pointer-events:none}
+.arena-host-stage{--host-accent:var(--violet);display:flex;align-items:flex-end;pointer-events:none}
+.arena-host-stage[data-host-accent="zara"]{--host-accent:var(--gold)}
+.arena-host-stage[data-host-accent="meera"]{--host-accent:var(--cyan)}
+.arena-host.is-showing .arena-host-stage{animation:arena-host-in .5s var(--ease)}
+@keyframes arena-host-in{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+.arena-host-char{pointer-events:auto;flex:0 0 auto;display:block;padding:0;border:0;background:none;cursor:pointer}
+.arena-host-photo{display:block;width:auto;height:308px;max-width:190px;object-fit:contain;object-position:50% 100%;filter:drop-shadow(0 14px 20px rgba(0,0,0,.55));transition:transform .25s var(--ease)}
+.arena-host-char:hover .arena-host-photo{transform:translateY(-3px)}
+.arena-host-bubble{pointer-events:auto;position:relative;flex:1;min-width:0;margin:0 4px 52px -26px;padding:13px 15px 12px;border-radius:16px;border:1px solid var(--line-bright);background:linear-gradient(160deg,rgba(19,26,45,.95),rgba(10,14,27,.93));box-shadow:var(--shadow);backdrop-filter:blur(18px) saturate(150%)}
+.arena-host-bubble::after{content:"";position:absolute;left:-7px;bottom:26px;width:14px;height:14px;transform:rotate(45deg);background:rgba(13,18,33,.95);border-left:1px solid var(--line-bright);border-bottom:1px solid var(--line-bright)}
+.arena-host-role{margin:0 0 4px;color:var(--host-accent);font-size:9.5px;font-weight:750;letter-spacing:.17em;text-transform:uppercase;line-height:1.4}
+.arena-host-line{margin:0;color:var(--ink-soft);font-size:13px;line-height:1.55}
+.arena-host-cta{display:inline-flex;align-items:center;min-height:34px;margin-top:10px;padding:7px 14px;font-size:12px;font-weight:750;border-radius:10px;background:var(--host-accent);color:#0a0e14;transition:transform .2s var(--ease),filter .2s}
+.arena-host-cta:hover{transform:translateY(-1px);filter:brightness(1.08)}
+@media(max-width:640px){
+ .arena-host{right:8px;bottom:0;width:min(360px,calc(100vw - 16px))}
+ .arena-host-photo{height:218px;max-width:132px}
+ .arena-host-bubble{margin:0 2px 38px -18px;padding:11px 12px 10px}
+ .arena-host-line{font-size:12px}
+}
+@media(prefers-reduced-motion:reduce){.arena-host.is-showing .arena-host-stage{animation:none}.arena-host-photo,.arena-host-cta{transition:none}}
+@media print{.arena-host{display:none!important}}
