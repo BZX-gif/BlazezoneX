@@ -1827,3 +1827,18 @@ body.theme-intelligence{background:#09090a;color:#f5f5f5}body.theme-intelligence
 .ann-overlay.leaving .ann-ticker{transform:translateY(100%)}
 @media (max-width:680px){.ann-stage{flex-direction:column;align-items:center;gap:6px}.ann-victor{height:min(44vh,380px)}.ann-card{max-width:92vw;text-align:center}.ann-page{width:64px;height:88px}}
 @media (prefers-reduced-motion:reduce){.ann-glow,.ann-page,.ann-ticker-track,.ann-card,.ann-victor{animation:none}.ann-page{opacity:.35}}
+
+/* Champion edition: the crowned names take the stage inside Victor's broadcast. */
+.ann-champ-solo{display:flex;flex-direction:column;align-items:center;gap:5px;margin-top:16px}
+.ann-champ-name{font-family:Georgia,'Times New Roman',serif;font-size:clamp(30px,6vw,52px);line-height:1.1;color:#fff;text-shadow:0 0 26px rgba(96,165,250,.65);animation:annChampName .6s .15s cubic-bezier(.2,1.5,.4,1) both}
+@keyframes annChampName{from{opacity:0;transform:scale(1.35)}to{opacity:1;transform:scale(1)}}
+.ann-champ-sub{font-family:var(--font-display);font-size:12px;letter-spacing:.3em;text-transform:uppercase;color:#9cc4ff;animation:annChampUp .5s .35s ease both}
+.ann-champ-squad{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
+.ann-champ-card{display:flex;flex-direction:column;align-items:center;gap:3px;padding:12px 10px;border:1px solid rgba(125,179,255,.45);border-radius:10px;background:linear-gradient(165deg,rgba(30,58,110,.55),rgba(8,18,40,.65));font-family:Georgia,'Times New Roman',serif;font-size:clamp(16px,2.6vw,22px);color:#f2f7ff;animation:annChampUp .5s ease both}
+.ann-champ-card:nth-child(2){animation-delay:.14s}
+.ann-champ-card:nth-child(3){animation-delay:.28s}
+.ann-champ-card:nth-child(4){animation-delay:.42s}
+.ann-champ-num{font-style:normal;font-family:var(--font-display);font-size:10px;letter-spacing:.24em;color:#7db3ff}
+@keyframes annChampUp{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+.admin-champion .champ-format{border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.admin-champion .champ-opt{display:inline-flex;margin-right:18px}

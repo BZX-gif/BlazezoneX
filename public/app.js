@@ -1656,15 +1656,32 @@
   }
   var ticker=document.createElement('div');ticker.className='ann-ticker';ticker.setAttribute('aria-hidden','true');
   var track=document.createElement('div');track.className='ann-ticker-track';
-  var tickText='+++ '+a.title+' +++ '+a.body+' +++ Victor Kane, live from the arena +++ ';
+  var tickText=(a.kind==='champion'&&Array.isArray(a.winners)&&a.winners.length)?'+++ CHAMPION +++ '+a.winners.join(' \u2605 ')+' +++ '+a.title+' +++ ':'+++ '+a.title+' +++ '+a.body+' +++ Victor Kane, live from the arena +++ ';
   for(var t=0;t<2;t++){var sp=document.createElement('span');sp.textContent=tickText;track.appendChild(sp);}
   ticker.appendChild(track);root.appendChild(ticker);
   var stage=document.createElement('div');stage.className='ann-stage';
   var img=document.createElement('img');img.className='ann-victor';img.src='/host-victor-announce.png';img.alt='Victor Kane presenting an announcement with an open palm';stage.appendChild(img);
   var card=document.createElement('div');card.className='ann-card';
-  var eyebrow=document.createElement('p');eyebrow.className='ann-eyebrow';eyebrow.textContent='Breaking announcement';card.appendChild(eyebrow);
+  var isChamp=a.kind==='champion'&&Array.isArray(a.winners)&&a.winners.length>0;
+  var eyebrow=document.createElement('p');eyebrow.className='ann-eyebrow';
+  eyebrow.textContent=isChamp?(a.winners.length>1?'\u2605 Champion squad \u2605':'\u2605 Solo champion \u2605'):'Breaking announcement';card.appendChild(eyebrow);
   var title=document.createElement('h2');title.className='ann-title';title.textContent=a.title;card.appendChild(title);
-  var body=document.createElement('p');body.className='ann-body';body.textContent=a.body;card.appendChild(body);
+  if(isChamp&&a.winners.length>1){
+   var grid=document.createElement('div');grid.className='ann-champ-squad';
+   a.winners.forEach(function(nm,idx){
+    var c=document.createElement('span');c.className='ann-champ-card';
+    var num=document.createElement('i');num.className='ann-champ-num';num.textContent='#'+(idx+1);c.appendChild(num);
+    c.appendChild(document.createTextNode(nm));
+    grid.appendChild(c);
+   });
+   card.appendChild(grid);
+  }else if(isChamp){
+   var solo=document.createElement('div');solo.className='ann-champ-solo';
+   var big=document.createElement('span');big.className='ann-champ-name';big.textContent=a.winners[0];solo.appendChild(big);
+   var sub=document.createElement('span');sub.className='ann-champ-sub';sub.textContent='Solo Champion';solo.appendChild(sub);
+   card.appendChild(solo);
+  }
+  if(a.body||!isChamp){var body=document.createElement('p');body.className='ann-body';body.textContent=a.body;card.appendChild(body);}
   var by=document.createElement('p');by.className='ann-by';by.textContent='Victor Kane'+(a.by?' · sent by '+a.by:'');card.appendChild(by);
   var hint=document.createElement('p');hint.className='ann-hint';hint.textContent='Tap anywhere to dismiss';card.appendChild(hint);
   stage.appendChild(card);root.appendChild(stage);
