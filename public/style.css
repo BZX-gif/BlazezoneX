@@ -1744,5 +1744,22 @@ body.theme-intelligence{background:#09090a;color:#f5f5f5}body.theme-intelligence
  .arena-host-bubble{margin-top:8px;padding:10px 12px}
  .arena-host-line{font-size:12px}
 }
-@media(prefers-reduced-motion:reduce){.arena-host.is-showing .arena-host-stage,.arena-host.is-showing .arena-host-bubble,.arena-host-char{animation:none}.arena-host-photo,.arena-host-cta{transition:none}}
+.arena-host.is-showing .arena-host-stage[data-host-accent="aanya"]{animation:arena-host-aanya-in .55s var(--ease)}
+@keyframes arena-host-aanya-in{0%{opacity:0;transform:translateY(22px)}100%{opacity:1;transform:none}}
+.arena-host.is-showing .arena-host-stage[data-host-accent="zara"]{animation:arena-host-zara-in .55s var(--ease)}
+@keyframes arena-host-zara-in{0%{opacity:0;transform:translateX(26px) scale(.96)}60%{opacity:1;transform:translateX(-3px)}100%{transform:none}}
+.arena-host.is-showing .arena-host-stage[data-host-accent="meera"]{animation:arena-host-meera-in .55s var(--ease)}
+@keyframes arena-host-meera-in{0%{opacity:0;transform:translateY(14px)}55%{opacity:1;transform:translateY(-4px) rotate(-1deg)}100%{transform:none}}
+.arena-host.is-leaving .arena-host-stage{animation:arena-host-out .5s var(--ease) forwards}
+@keyframes arena-host-out{0%{opacity:1;transform:none}30%{transform:translateY(2px)}100%{opacity:0;transform:translateY(16px) scale(.97)}}
+.arena-host.is-leaving .arena-host-photo{animation:arena-host-wave .5s var(--ease)}
+@keyframes arena-host-wave{0%,100%{transform:none}25%{transform:rotate(-3deg)}60%{transform:rotate(2.5deg)}}
+.arena-host-bubble{cursor:pointer}
+.arena-host-link.is-answer{cursor:pointer;font-family:inherit}
+.host-sticker{position:relative}
+.host-sticker.is-collected{outline:2px solid #17914d}
+.host-sticker.is-collected::after{content:"COLLECTED";position:absolute;top:10px;right:10px;padding:2px 7px;border:1.5px solid #17914d;color:#11703b;border-radius:6px;font-size:9px;font-weight:800;letter-spacing:.14em;transform:rotate(6deg);background:rgba(255,255,255,.78)}
+.host-sticker.sticker-secret{grid-column:1/-1;background:linear-gradient(135deg,#fff8e2,#ffe9a8);border:2px solid #e3b83c}
+.host-sticker.sticker-secret[hidden]{display:none}
+@media(prefers-reduced-motion:reduce){.arena-host.is-showing .arena-host-stage,.arena-host.is-showing .arena-host-bubble,.arena-host-char{animation:none}.arena-host.is-showing .arena-host-stage[data-host-accent],.arena-host.is-leaving .arena-host-stage,.arena-host.is-leaving .arena-host-photo{animation:none}.arena-host-photo,.arena-host-cta{transition:none}}
 @media print{.arena-host{display:none!important}}
