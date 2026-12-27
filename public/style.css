@@ -1790,3 +1790,24 @@ body.theme-intelligence{background:#09090a;color:#f5f5f5}body.theme-intelligence
 .ban-hint{margin:16px 0 0;font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--dim)}
 @media (max-width:680px){.ban-stage{flex-direction:column;align-items:center;gap:6px}.ban-victor{height:min(44vh,380px)}.ban-card{max-width:92vw;text-align:center}.ban-bolt-a{left:2%}.ban-bolt-b{right:2%}}
 @media (prefers-reduced-motion:reduce){.ban-bolt,.ban-overlay::before{animation:none;opacity:.3}.ban-victor,.ban-card{animation:none}}
+
+/* Victor Kane announcements: gold broadcast takeover (rotating rays + rising sparks). */
+.ann-overlay{position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;overflow:hidden;cursor:pointer;background:radial-gradient(ellipse 80% 60% at 50% 40%,rgba(255,201,104,.20),transparent 62%),radial-gradient(ellipse at center,rgba(38,24,4,.90),rgba(6,4,2,.96) 78%);animation:annIn .35s ease both}
+.ann-overlay.leaving{animation:none;opacity:0;transition:opacity .3s ease}
+@keyframes annIn{from{opacity:0}to{opacity:1}}
+.ann-rays{position:absolute;width:170vmax;height:170vmax;left:50%;top:50%;transform:translate(-50%,-50%);background:repeating-conic-gradient(from 0deg at 50% 50%,rgba(255,201,104,.09) 0deg 9deg,transparent 9deg 22deg);animation:annSpin 46s linear infinite;pointer-events:none}
+@keyframes annSpin{to{transform:translate(-50%,-50%) rotate(360deg)}}
+.ann-spark{position:absolute;bottom:-2vh;width:7px;height:7px;border-radius:50%;background:#ffd98a;box-shadow:0 0 12px 3px rgba(255,201,104,.75);opacity:0;pointer-events:none;animation:annRise 3.8s linear infinite}
+@keyframes annRise{0%{transform:translate(0,0);opacity:0}12%{opacity:1}85%{opacity:.9}100%{transform:translate(3vw,-108vh);opacity:0}}
+.ann-stage{position:relative;display:flex;align-items:flex-end;gap:clamp(12px,4vw,44px);max-width:min(1060px,94vw);padding:0 12px}
+.ann-victor{height:min(80vh,640px);width:auto;filter:drop-shadow(0 18px 34px rgba(0,0,0,.65)) drop-shadow(0 0 26px rgba(255,201,104,.30));animation:annVictorIn .55s cubic-bezier(.2,.9,.3,1.25) both}
+@keyframes annVictorIn{from{opacity:0;transform:scale(.92) translateY(16px)}to{opacity:1;transform:none}}
+.ann-card{background:linear-gradient(160deg,rgba(32,21,4,.93),rgba(11,7,2,.95));border:1px solid rgba(255,201,104,.60);border-radius:20px;box-shadow:0 0 0 1px rgba(255,201,104,.15),0 30px 80px rgba(0,0,0,.6),0 0 44px rgba(255,201,104,.20);padding:clamp(18px,3.4vw,34px);max-width:500px;animation:annCardIn .45s .08s cubic-bezier(.2,.9,.3,1.2) both}
+@keyframes annCardIn{from{opacity:0;transform:translateY(22px) scale(.96)}to{opacity:1;transform:none}}
+.ann-eyebrow{margin:0 0 8px;font-family:var(--font-display);font-size:12px;letter-spacing:.34em;text-transform:uppercase;color:#ffc968}
+.ann-title{margin:0;font-family:var(--font-display);font-size:clamp(24px,4.4vw,38px);line-height:1.15;color:var(--ink)}
+.ann-body{margin:12px 0 0;color:var(--ink-soft);font-size:clamp(15px,2.2vw,18px);line-height:1.55;white-space:pre-line}
+.ann-by{margin:16px 0 0;padding-top:14px;border-top:1px solid rgba(255,201,104,.30);font-family:var(--font-display);font-size:13px;letter-spacing:.16em;text-transform:uppercase;color:#ffd98a}
+.ann-hint{margin:16px 0 0;font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--dim)}
+@media (max-width:680px){.ann-stage{flex-direction:column;align-items:center;gap:6px}.ann-victor{height:min(44vh,380px)}.ann-card{max-width:92vw;text-align:center}}
+@media (prefers-reduced-motion:reduce){.ann-rays,.ann-spark{animation:none;opacity:.25}.ann-victor,.ann-card{animation:none}}
