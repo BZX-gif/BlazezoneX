@@ -50,6 +50,16 @@ The complete product—not only the landing page—uses an original electric-vio
 
 See **[docs/DESIGN.md](docs/DESIGN.md)** for tokens, page architecture, asset weights, accessibility details, the 99-audit browser matrix, and visual-test harness notes.
 
+## Arena hosts
+
+Three elegant hosts greet players in a small dismissible dock (bottom-right, outside the page content, so no section ever moves):
+
+- **Aanya** — the welcome host on **Home**, Community and your Dashboard ("Welcome, Sir" for guests, your first name when signed in).
+- **Zara** — the **Tournament Arena** host: she appears when a visitor opens Tournaments or any tournament page.
+- **Meera** — **SquadLink** and the **Hall of Fame** (rankings) host, and the voice on other public pages.
+
+Every appearance deals a **different random line** — re-entering a page, re-tapping its nav section, or pressing **"Another word"** never repeats the line on screen. Visitors can meet any host via the name pills (Aanya / Zara / Meera), **Hide** a host for that section (a small "Meet …" pill brings her back), and the dock stays off the admin, organizer and auth workspaces. Host data lives in `lib/arena-hosts.mjs` (the single source for the server render and the client script, embedded once in the dock — no extra requests); portraits are lazy-loaded 640px JPEGs (`host-aanya.jpg`, `host-zara.jpg`, `host-meera.jpg`, 49–82 KB each). Lines welcome and encourage fair play only — they never invent prizes, activity or results. Covered by `tests/arena-hosts.test.mjs` (SSR mapping, fresh-line logic, SPA greeting, hide/reopen, accessibility structure).
+
 ## Performance
 
 The rendering path is engineered for low-latency serverless + Postgres:

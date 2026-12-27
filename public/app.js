@@ -90,6 +90,157 @@
     window.addEventListener('scroll', onScroll, { passive: true });
   }
 
+  /* ----- Arena hosts: Aanya (welcome), Zara (tournaments), Meera (squads & rankings) -----
+     The dock is rendered once by the shell (outside <main>) with all host data in a
+     <template>; here we only re-greet on route changes, deal a fresh line on every
+     appearance, and honour Hide until the visitor moves to a new section. */
+  var arenaHostState = { hostId: '', context: '', data: null, dismissedFor: '', pickedFor: '' };
+  function arenaHostStore(read) {
+    try { return read ? window.sessionStorage.getItem('bzx-host-dismissed') || '' : ''; } catch (e) { return ''; }
+  }
+  function arenaHostSetDismissed(context) {
+    arenaHostState.dismissedFor = context;
+    try { if (context) window.sessionStorage.setItem('bzx-host-dismissed', context); else window.sessionStorage.removeItem('bzx-host-dismissed'); } catch (e) {}
+  }
+  function arenaHostData() {
+    if (arenaHostState.data) return arenaHostState.data;
+    var tpl = document.querySelector('[data-arena-host-data]');
+    if (!tpl) return null;
+    try {
+      var raw = (tpl.content ? tpl.content.textContent : tpl.textContent) || '';
+      raw = raw.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+      var parsed = JSON.parse(raw);
+      arenaHostState.data = parsed && parsed.hosts ? parsed : null;
+    } catch (e) { arenaHostState.data = null; }
+    return arenaHostState.data;
+  }
+  function arenaHostContext(pathname) {
+    var clean = String(pathname || '/').split('?')[0].split('#')[0] || '/';
+    if (clean.length > 1 && clean.charAt(clean.length - 1) === '/') clean = clean.slice(0, -1);
+    if (/^\/(admin|organizer|login|signup)(\/|$)/.test(clean)) return { context: 'hidden', hostId: 'aanya', hidden: true };
+    if (clean === '/') return { context: 'home', hostId: 'aanya' };
+    if (clean.indexOf('/tournaments/') === 0) return { context: 'tournament', hostId: 'zara' };
+    if (clean === '/tournaments') return { context: 'tournaments', hostId: 'zara' };
+    if (clean.indexOf('/squads') === 0) return { context: 'squads', hostId: 'meera' };
+    if (clean.indexOf('/rankings') === 0) return { context: 'rankings', hostId: 'meera' };
+    if (clean.indexOf('/community') === 0) return { context: 'community', hostId: 'aanya' };
+    if (clean.indexOf('/dashboard') === 0) return { context: 'dashboard', hostId: 'aanya' };
+    return { context: 'other', hostId: 'meera' };
+  }
+  function arenaHostFill(line, name) { return String(line).split('{name}').join(name || 'Sir'); }
+  function arenaHostLine(host, context, name, avoid) {
+    var pool = (host.lines && host.lines[context]) || [];
+    var choices = pool.length ? pool : ((host.lines && host.lines.other) || []);
+    if (!choices.length) return '';
+    var pick = choices[Math.floor(Math.random() * choices.length)];
+    if (choices.length > 1 && avoid) {
+      var guard = 0;
+      while (arenaHostFill(pick, name) === avoid && guard++ < 8) pick = choices[Math.floor(Math.random() * choices.length)];
+      if (arenaHostFill(pick, name) === avoid) {
+        for (var i = 0; i < choices.length; i++) if (arenaHostFill(choices[i], name) !== avoid) { pick = choices[i]; break; }
+      }
+    }
+    return arenaHostFill(pick, name);
+  }
+  function arenaHostAnimate(dock) {
+    if (!dock || reduce) return;
+    dock.classList.remove('is-showing');
+    void dock.offsetWidth;
+    dock.classList.add('is-showing');
+  }
+  function renderArenaHost(hostId, context, fresh) {
+    var dock = document.querySelector('[data-arena-host]');
+    var data = arenaHostData();
+    if (!dock || !data || !data.hosts[hostId]) return false;
+    var host = data.hosts[hostId];
+    var name = dock.getAttribute('data-host-user') || '';
+    var card = dock.querySelector('[data-host-card]');
+    var photo = dock.querySelector('[data-host-photo]');
+    var lineEl = dock.querySelector('[data-host-line]');
+    if (photo) {
+      var version = data.versions && data.versions[host.image];
+      photo.setAttribute('src', '/' + host.image + (version ? '?v=' + version : ''));
+      photo.setAttribute('alt', host.alt || '');
+      if (host.width) photo.setAttribute('width', host.width);
+      if (host.height) photo.setAttribute('height', host.height);
+    }
+    if (card) card.setAttribute('data-host-accent', host.id);
+    var nameEl = dock.querySelector('[data-host-name]'), roleEl = dock.querySelector('[data-host-role]');
+    if (nameEl) nameEl.textContent = host.name;
+    if (roleEl) roleEl.textContent = host.role;
+    if (lineEl && fresh) lineEl.textContent = arenaHostLine(host, context, name, lineEl.textContent);
+    [].forEach.call(dock.querySelectorAll('[data-host-pick]'), function (btn) {
+      btn.setAttribute('aria-pressed', String(btn.getAttribute('data-host-pick') === hostId));
+    });
+    dock.setAttribute('data-host-context', context);
+    arenaHostState.hostId = hostId;
+    arenaHostState.context = context;
+    return true;
+  }
+  function syncArenaHost(opts) {
+    var dock = document.querySelector('[data-arena-host]');
+    if (!dock) return;
+    var reopen = document.querySelector('[data-host-show]');
+    if (!arenaHostData()) return; /* leave the server-rendered greeting untouched */
+    var route = arenaHostContext(location.pathname);
+    if (route.hidden) {
+      dock.hidden = true;
+      if (reopen) reopen.hidden = true;
+      arenaHostState.context = 'hidden';
+      return;
+    }
+    if (!arenaHostState.dismissedFor) arenaHostState.dismissedFor = arenaHostStore(true);
+    /* A host the visitor picked by hand stays for that section (even through
+       Hide → reopen); moving to a new section hands over to its own host. */
+    var routeHost = route.hostId;
+    if (arenaHostState.context === route.context && arenaHostState.pickedFor === route.context &&
+        arenaHostState.hostId && arenaHostState.data.hosts[arenaHostState.hostId]) routeHost = arenaHostState.hostId;
+    var changed = arenaHostState.context !== route.context || arenaHostState.hostId !== routeHost;
+    var fresh = !!(opts && opts.fresh) || changed || !arenaHostState.context;
+    renderArenaHost(routeHost, route.context, fresh);
+    if (arenaHostState.dismissedFor === route.context) {
+      dock.hidden = true;
+      if (reopen) {
+        reopen.hidden = false;
+        var current = arenaHostState.data.hosts[arenaHostState.hostId];
+        reopen.textContent = 'Meet ' + (current ? current.name : 'your host');
+      }
+      return;
+    }
+    dock.hidden = false;
+    if (reopen) reopen.hidden = true;
+    if (fresh) arenaHostAnimate(dock);
+  }
+  document.addEventListener('click', function (e) {
+    var dock = document.querySelector('[data-arena-host]');
+    if (!dock || !e.target.closest) return;
+    var next = e.target.closest('[data-host-next]');
+    var hide = e.target.closest('[data-host-hide]');
+    var pick = e.target.closest('[data-host-pick]');
+    var show = e.target.closest('[data-host-show]');
+    if (next) {
+      renderArenaHost(arenaHostState.hostId || 'aanya', arenaHostState.context === 'hidden' ? 'home' : arenaHostState.context, true);
+      arenaHostAnimate(dock);
+    } else if (pick) {
+      var wanted = pick.getAttribute('data-host-pick');
+      var ctx = arenaHostState.context === 'hidden' ? 'home' : arenaHostState.context;
+      if (renderArenaHost(wanted, ctx, true)) { arenaHostState.pickedFor = ctx; dock.hidden = false; arenaHostAnimate(dock); }
+    } else if (hide) {
+      arenaHostSetDismissed(arenaHostState.context || arenaHostContext(location.pathname).context);
+      dock.hidden = true;
+      var reopen = document.querySelector('[data-host-show]');
+      if (reopen) {
+        var current = (arenaHostData() || {}).hosts && arenaHostData().hosts[arenaHostState.hostId];
+        reopen.textContent = 'Meet ' + (current ? current.name : 'your host');
+        reopen.hidden = false;
+      }
+    } else if (show) {
+      arenaHostSetDismissed('');
+      syncArenaHost({ fresh: true });
+    }
+  });
+  syncArenaHost();
+
   /* ----- Instant navigation: hover prefetch + fetch/swap + skeletons ----- */
   var main = document.getElementById('content');
   var navCache = new Map();
@@ -185,6 +336,7 @@
       syncFormatPickers(main);
       initializeTournamentWizards(main);
       initializeIntelligence(main);
+      syncArenaHost();
       var live = document.querySelectorAll('.site-nav a[href]');
       var next = {};
       [].forEach.call(doc.querySelectorAll('.site-nav a.current[href]'), function (a) { next[a.getAttribute('href')] = 1; });
