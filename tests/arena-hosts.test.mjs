@@ -151,6 +151,15 @@ test('host cut-outs are served as small immutable transparent PNGs',async t=>{
  }
 });
 
+test('host stage fits the viewport: bubble by her head, size clamps, gentle idle motion',()=>{
+ const css=readFileSync(new URL('../public/style.css',import.meta.url),'utf8');
+ assert.match(css,/\.arena-host-photo\{[^}]*height:min\(320px,46vh\)/,'character height is viewport-fitted, never oversized');
+ assert.match(css,/\.arena-host-bubble\{[^}]*align-self:flex-start/,'speech bubble aligns beside her head, not her feet');
+ assert.match(css,/@media\(max-height:560px\)/,'short viewports get a compact host');
+ assert.match(css,/arena-host-float/,'a gentle idle float keeps her alive');
+ assert.match(css,/\.arena-host-char\{animation:none\}/,'idle motion respects reduced-motion');
+});
+
 async function waitFor(fn,timeout=4000){
  const end=Date.now()+timeout;
  while(Date.now()<end){if(fn())return;await new Promise(resolve=>setTimeout(resolve,15));}
