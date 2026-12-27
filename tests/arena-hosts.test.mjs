@@ -18,7 +18,7 @@ test('hosts are three distinct women with lines for every context and small port
  for(const id of HOST_IDS){
   const host=ARENA_HOSTS[id];
   assert.ok(host.name&&host.role&&host.alt,id);
-  for(const ctx of ['home','tournaments','tournament','squads','rankings','community','dashboard','other']){
+  for(const ctx of ['home','tournaments','tournament','squads','rankings','community','dashboard','other','auth']){
    assert.ok(Array.isArray(host.lines[ctx])&&host.lines[ctx].length>=2,`${id}.${ctx} needs at least two lines`);
   }
   assert.ok(host.flirty.length>=3&&host.flirty.every(l=>l.includes('{name}')),`${id} needs personalised flirty lines`);
@@ -36,6 +36,12 @@ test('hosts are three distinct women with lines for every context and small port
   assert.equal(sBytes.readUInt32BE(16),host.seasonal.width,`${id} seasonal width matches the file`);
   assert.equal(sBytes.readUInt32BE(20),640,`${id} seasonal portrait is 640 tall`);
   assert.ok(sBytes.length<600000,`${host.seasonal.image} stays a reasonable download (${sBytes.length} bytes)`);
+  assert.ok(host.auth&&host.auth.image,`${id} needs an evening auth look`);
+  const aBytes=readFileSync(new URL(`../public/${host.auth.image}`,import.meta.url));
+  assert.equal(aBytes.subarray(0,4).toString('hex'),'89504e47',`${host.auth.image} is a PNG`);
+  assert.equal(aBytes.readUInt32BE(16),host.auth.width,`${id} auth width matches the file`);
+  assert.equal(aBytes.readUInt32BE(20),640,`${id} auth portrait is 640 tall`);
+  assert.ok(aBytes.length<600000,`${host.auth.image} stays a reasonable download (${aBytes.length} bytes)`);
   assert.ok(host.tapLines.length>=3&&host.tapLines.every(l=>l.includes('{name}')),`${id} tap reactions are personalised`);
   assert.ok(host.doubleTapLine.includes('{name}'),`${id} double-tap secret is personalised`);
   assert.ok(host.goodbye.length>=2&&host.returning.length>=2,`${id} needs goodbye and returning lines`);
@@ -64,8 +70,9 @@ test('route mapping puts Aanya on home, Zara on tournaments and Meera on squads/
  assert.equal(hostContextForPath('/community').hostId,'aanya');
  assert.equal(hostContextForPath('/dashboard').hostId,'aanya');
  assert.equal(hostContextForPath('/something-else').hostId,'meera');
- assert.equal(hostContextForPath('/login').hidden,true);
- assert.equal(hostContextForPath('/signup').hidden,true);
+ assert.deepEqual(hostContextForPath('/login'),{context:'auth',hostId:'aanya',hidden:false});
+ assert.equal(hostContextForPath('/signup').context,'auth');
+ assert.equal(hostContextForPath('/signup').hidden,false);
  assert.equal(hostContextForPath('/admin').hidden,true);
  assert.equal(hostContextForPath('/organizer').hidden,true);
 });
@@ -214,8 +221,16 @@ test('SSR greets with the right host per page without disturbing the page itself
  assert.equal(hostOf(await html('/squads')).name,'Meera');
  assert.equal(hostOf(await html('/rankings')).name,'Meera');
  assert.equal(hostOf(await html('/community')).name,'Aanya');
- assert.equal(hostOf(await html('/login')).hidden,true,'auth pages stay host-free');
- assert.equal(hostOf(await html('/admin')).hidden,true);
+ const loginHtml=await html('/login');
+ const login=hostOf(loginHtml);
+ assert.equal(login.hidden,false,'the sign-in page has a host too');
+ assert.equal(login.name,'Aanya');assert.equal(login.context,'auth');
+ assert.match(login.photo,/host-aanya-auth\.png/,'auth pages use the evening look');
+ assert.equal(login.ctaHidden,true,'no self-referential signup button at the doorway');
+ assert.match(loginHtml,/data-sticker-host="aanya" href="\/"><span class="host-sticker-media"><img src="\/host-aanya-auth\.png/,'auth stickers wear the evening looks');
+ assert.match(loginHtml,/data-sticker-host="zara" href="\/tournaments"><span class="host-sticker-media"><img src="\/host-zara-auth\.png/);
+ const boss=user('boss','Boss','admin'); /* guests are redirected to /login (now hosted); check the real workspace as staff */
+ assert.equal(hostOf(await html('/admin',boss.cookie)).hidden,true,'admin workspace stays host-free');
 
  // Tournament detail pages are Zara's stage too.
  const org=user('hostorg','Host Org','organizer');
@@ -260,6 +275,15 @@ test('host cut-outs are served as small immutable transparent PNGs',async t=>{
  }
  for(const id of HOST_IDS){
   const f=ARENA_HOSTS[id].seasonal.image;
+  const res=await fetch(`${origin}/${f}?v=${version(f)}`);
+  assert.equal(res.status,200,f);
+  assert.equal(res.headers.get('content-type'),'image/png',f);
+  const bytes=Buffer.from(await res.arrayBuffer());
+  assert.deepEqual([...bytes.subarray(0,4)],[0x89,0x50,0x4e,0x47],`${f} is a PNG`);
+  assert.ok(bytes.length<600000,`${f} stays a reasonable download`);
+ }
+ for(const id of HOST_IDS){
+  const f=ARENA_HOSTS[id].auth.image;
   const res=await fetch(`${origin}/${f}?v=${version(f)}`);
   assert.equal(res.status,200,f);
   assert.equal(res.headers.get('content-type'),'image/png',f);
@@ -426,8 +450,10 @@ test('two-way chats: she asks, answers react, and Aanya can guide the tour',asyn
  const w=dom.window;neutralWindow(w);
  w.fetch=async url=>fetch(new URL(url,w.location.href));
  w.Math.random=seqRandom([0.05,0]); /* deal chat #0 (the grand tour) */
+ w.Math.random=(()=>{let n=0;return()=>n++?0:0.05;})(); /* parity-proof: first roll deals an interaction, every later roll picks index 0 */
  w.eval(script);t.after(()=>{w.close();assert.deepEqual(errors,[]);});
  const line=()=>w.document.querySelector('[data-host-line]').textContent;
+ await waitFor(()=>/show you around/i.test(line()));
  assert.match(line(),/show you around/i,'the grand-tour chat is dealt');
  const answers=[...w.document.querySelectorAll('[data-host-answer]')];
  assert.equal(answers.length,2,'both answers are tappable chips');
@@ -616,4 +642,23 @@ test('seasonal outfits swap by date in the server markup',()=>{
  assert.match(photoOf(jun),/^\/host-meera\.png\?v=v123456789$/,'June shows the classic Meera');
  const xmas=arenaHostMarkup({path:'/tournaments',esc,version,now:new Date(2026,11,28,10,0)});
  assert.match(photoOf(xmas),/host-zara-trophy\.png/,'New Year week shows trophy Zara');
+});
+
+test('the sign-in page hosts Aanya in her evening look, reacting to taps',async t=>{
+ const {html,origin}=await boot(t);
+ const {dom,errors}=jsdomFor(t,await html('/login'),origin+'/login');
+ const w=dom.window;neutralWindow(w);
+ w.fetch=async url=>fetch(new URL(url,w.location.href));
+ w.Math.random=()=>0.9;
+ w.eval(script);t.after(()=>{w.close();assert.deepEqual(errors,[]);});
+ const dock=()=>w.document.querySelector('[data-arena-host]');
+ assert.equal(dock().hidden,false,'she appears on the sign-in page');
+ assert.equal(w.document.querySelector('[data-host-role]').textContent.split(' ·')[0],'Aanya');
+ assert.match(w.document.querySelector('[data-host-photo]').getAttribute('src'),/host-aanya-auth\.png/,'the evening look is worn at the doorway');
+ assert.equal(w.document.querySelector('[data-host-cta]').hidden,true,'no self-referential signup button');
+ w.document.querySelector('[data-host-tap]').click();
+ assert.ok(ARENA_HOSTS.aanya.tapLines.map(l=>fillHostLine(l,'')).includes(w.document.querySelector('[data-host-line]').textContent),'she still reacts to taps');
+ w.document.querySelector('[data-host-bubble]').click();
+ await waitFor(()=>dock().hidden===true);
+ assert.deepEqual(errors,[]);
 });
