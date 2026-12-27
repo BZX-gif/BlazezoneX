@@ -255,6 +255,7 @@ test('Victor crowns the solo winner, then the squad of four, each click-to-close
  assert.match(w.document.querySelector('.ann-eyebrow').textContent,/Solo champion/);
  assert.ok(w.document.querySelectorAll('.ann-confetti').length>=20,'champion confetti rains down');
  assert.ok(w.document.querySelector('.ann-crown svg'),'the crown drops in');
+ assert.ok(w.document.querySelector('.ann-overlay').classList.contains('ann-champ'),'the premium-mix champion palette is on');
  assert.equal(w.document.querySelectorAll('.ann-spot').length,2,'spotlight beams cross the stage');
  assert.equal(w.document.querySelector('.ann-page'),null,'newspaper pages stand down for a champion');
  w.document.querySelector('.ann-overlay').click();

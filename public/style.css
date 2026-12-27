@@ -1876,3 +1876,19 @@ body.theme-intelligence{background:#09090a;color:#f5f5f5}body.theme-intelligence
 }
 @media (max-height:560px){.ann-victor{height:22vh}}
 @media (prefers-reduced-motion:reduce){.ann-spot,.ann-confetti,.ann-crown{animation:none}.ann-confetti{opacity:.5}}
+
+/* Champion palette: a premium jewel mix over the broadcast — violet, sapphire,
+   teal, rose and gold — while plain announcements stay newspaper blue. */
+.ann-overlay.ann-champ{background:radial-gradient(ellipse 60% 50% at 18% 18%,rgba(167,139,250,.30),transparent 60%),radial-gradient(ellipse 55% 45% at 82% 22%,rgba(45,212,191,.20),transparent 60%),radial-gradient(ellipse 70% 55% at 50% 78%,rgba(244,114,182,.16),transparent 65%),radial-gradient(ellipse at center,rgba(26,16,54,.93),rgba(5,3,16,.97) 78%)}
+.ann-champ .ann-glow{background:radial-gradient(circle,rgba(167,139,250,.18),rgba(96,165,250,.10) 45%,transparent 68%)}
+.ann-champ .ann-spot-l{background:linear-gradient(rgba(167,139,250,.26),transparent 70%)}
+.ann-champ .ann-spot-r{background:linear-gradient(rgba(45,212,191,.22),transparent 70%)}
+.ann-champ .ann-card{background:linear-gradient(165deg,rgba(34,20,64,.96),rgba(8,10,28,.97));border-color:rgba(196,181,253,.65);box-shadow:0 0 0 1px rgba(167,139,250,.22),0 30px 80px rgba(0,0,0,.65),0 0 44px rgba(124,58,237,.35),0 0 90px rgba(59,130,246,.18)}
+.ann-champ .ann-eyebrow{color:#c4b5fd}
+.ann-champ .ann-by{color:#d8b4fe;border-top-color:rgba(196,181,253,.35)}
+.ann-champ .ann-champ-card{background:linear-gradient(150deg,rgba(76,29,149,.45),rgba(30,58,138,.40));border-color:rgba(196,181,253,.50)}
+.ann-champ .ann-champ-num{color:#c4b5fd}
+.ann-champ .ann-champ-sub{color:#c4b5fd}
+.ann-champ .ann-champ-name{text-shadow:0 0 26px rgba(167,139,250,.70),0 0 60px rgba(96,165,250,.45)}
+.ann-champ .ann-ticker{background:linear-gradient(90deg,#2e1065,#1e3a8a,#701a75);border-top-color:rgba(196,181,253,.55)}
+.ann-champ .ann-ticker-track{color:#e9d5ff}

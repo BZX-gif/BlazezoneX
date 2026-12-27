@@ -1646,11 +1646,12 @@
   root.className='ann-overlay';root.setAttribute('role','alertdialog');root.setAttribute('aria-modal','true');
   root.setAttribute('aria-label','Announcement: '+a.title);
   var isChamp=a.kind==='champion'&&Array.isArray(a.winners)&&a.winners.length>0;
+  if(isChamp)root.classList.add('ann-champ');
   var glow=document.createElement('div');glow.className='ann-glow';glow.setAttribute('aria-hidden','true');root.appendChild(glow);
   if(isChamp){
    var spotL=document.createElement('div');spotL.className='ann-spot ann-spot-l';spotL.setAttribute('aria-hidden','true');root.appendChild(spotL);
    var spotR=document.createElement('div');spotR.className='ann-spot ann-spot-r';spotR.setAttribute('aria-hidden','true');root.appendChild(spotR);
-   var COLORS=['#60a5fa','#93c5fd','#f2f7ff','#ffc968','#3b82f6'];
+   var COLORS=['#a78bfa','#60a5fa','#ffc968','#f472b6','#2dd4bf','#93c5fd','#f2f7ff','#818cf8'];
    for(var i=0;i<26;i++){
     var cf=document.createElement('span');cf.className='ann-confetti';cf.setAttribute('aria-hidden','true');
     cf.style.left=(Math.random()*98).toFixed(1)+'%';
