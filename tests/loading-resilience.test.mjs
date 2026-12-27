@@ -42,8 +42,8 @@ function browser(html,url,options={}){
   const impl=options.fetchImpl;
   /* Victor's ban-notice poll is background chrome, not part of the deadline
      flows under test — answer it here so call/signal counts stay exact. */
-  w.fetch=(url,opts)=>String(url).includes('/api/ban-notices')
-   ?Promise.resolve({ok:true,json:async()=>({enforcer:{name:'Victor Kane',role:'Arena Enforcer',image:'host-victor.png',alt:''},notices:[]})})
+  w.fetch=(url,opts)=>(String(url).includes('/api/ban-notices')||String(url).includes('/api/announcements'))
+   ?Promise.resolve({ok:true,json:async()=>({enforcer:{name:'Victor Kane',role:'Arena Enforcer',image:'host-victor.png',alt:''},notices:[],announcements:[]})})
    :impl(url,opts);
  }
  w.eval(script);

@@ -1626,3 +1626,77 @@
  document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible')check();});
  if(window.requestIdleCallback)window.requestIdleCallback(preloadVictor,{timeout:4000});else setTimeout(preloadVictor,2500);
 })();
+
+/* ----- Victor Kane presents: announcements -----
+   The admin writes an announcement in the console block; Victor presents it
+   in person (new pose, open palm) on a gold broadcast screen to every open
+   tab, and exactly once to anyone who was offline. Different colours and
+   motion from the red ban takeover: rotating gold rays and rising sparks.
+   It stays until clicked anywhere — then the overlay node is removed,
+   freeing the screen again. */
+(function initVictorAnnouncements(){
+ var KEY='bzxAnnSeen',CHECK_MS=20000;
+ function storedSeen(){try{var v=window.localStorage.getItem(KEY);return v===null?null:Math.max(0,parseInt(v,10)||0);}catch(e){return 0;}}
+ function markSeen(id){try{window.localStorage.setItem(KEY,String(id));}catch(e){}}
+ var cursor=storedSeen(),firstVisit=cursor===null;
+ var queue=[],pending={},showing=false;
+ function preloadVictor(){var img=new Image();img.src='/host-victor-announce.png';}
+ function showAnnouncement(a){
+  var root=document.createElement('div');
+  root.className='ann-overlay';root.setAttribute('role','alertdialog');root.setAttribute('aria-modal','true');
+  root.setAttribute('aria-label','Announcement: '+a.title);
+  var rays=document.createElement('div');rays.className='ann-rays';rays.setAttribute('aria-hidden','true');root.appendChild(rays);
+  for(var i=0;i<12;i++){
+   var s=document.createElement('span');s.className='ann-spark';s.setAttribute('aria-hidden','true');
+   s.style.left=(4+Math.random()*92).toFixed(1)+'%';
+   s.style.animationDuration=(2.8+Math.random()*2.2).toFixed(2)+'s';
+   s.style.animationDelay=(-Math.random()*4).toFixed(2)+'s';
+   root.appendChild(s);
+  }
+  var stage=document.createElement('div');stage.className='ann-stage';
+  var img=document.createElement('img');img.className='ann-victor';img.src='/host-victor-announce.png';img.alt='Victor Kane presenting an announcement with an open palm';stage.appendChild(img);
+  var card=document.createElement('div');card.className='ann-card';
+  var eyebrow=document.createElement('p');eyebrow.className='ann-eyebrow';eyebrow.textContent='Announcement';card.appendChild(eyebrow);
+  var title=document.createElement('h2');title.className='ann-title';title.textContent=a.title;card.appendChild(title);
+  var body=document.createElement('p');body.className='ann-body';body.textContent=a.body;card.appendChild(body);
+  var by=document.createElement('p');by.className='ann-by';by.textContent='Victor Kane'+(a.by?' · sent by '+a.by:'');card.appendChild(by);
+  var hint=document.createElement('p');hint.className='ann-hint';hint.textContent='Tap anywhere to dismiss';card.appendChild(hint);
+  stage.appendChild(card);root.appendChild(stage);
+  document.body.appendChild(root);
+  var gone=false; /* no auto-dismiss: Victor leaves only when clicked */
+  function dismiss(){
+   if(gone)return;gone=true;
+   delete pending[a.id];
+   if(cursor===null||a.id>cursor){cursor=a.id;markSeen(cursor);}
+   root.classList.add('leaving');
+   setTimeout(function(){root.remove();showing=false;next();},320);
+  }
+  root.addEventListener('click',dismiss);
+  showing=true;
+ }
+ function next(){if(showing)return;var a=queue.shift();if(a)showAnnouncement(a);}
+ function enqueue(list){
+  if(!list.length)return;
+  if(firstVisit){
+   var last=list[list.length-1];cursor=last.id;markSeen(last.id);firstVisit=false;
+   pending[last.id]=1;queue.push(last);next();return;
+  }
+  list.forEach(function(a){if(!pending[a.id]){pending[a.id]=1;queue.push(a);}});
+  next();
+ }
+ function check(){
+  if(typeof fetch!=='function')return;
+  var after=firstVisit?0:(cursor||0);
+  try{
+   fetch('/api/announcements?after='+after).then(function(r){return r.ok?r.json():null;}).then(function(res){
+    if(!res||!Array.isArray(res.announcements)||!res.announcements.length)return;
+    var fresh=res.announcements.filter(function(a){return !pending[a.id]&&(firstVisit||cursor===null||a.id>cursor);});
+    enqueue(fresh);
+   }).catch(function(){});
+  }catch(e){/* offline or old browser: try again on the next tick */}
+ }
+ check();
+ setInterval(check,CHECK_MS);
+ document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible')check();});
+ if(window.requestIdleCallback)window.requestIdleCallback(preloadVictor,{timeout:4000});else setTimeout(preloadVictor,2500);
+})();

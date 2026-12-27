@@ -5,7 +5,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {readFileSync,statSync} from 'node:fs';
 import {JSDOM,VirtualConsole} from 'jsdom';
 import {createApp} from '../server.mjs';
-import {BAN_ENFORCER,BAN_NOTICE_KEEP,banLineFor} from '../lib/ban-enforcer.mjs';
+import {BAN_ENFORCER,BAN_NOTICE_KEEP,ANNOUNCEMENT_KEEP,banLineFor} from '../lib/ban-enforcer.mjs';
 
 const PASSWORD='a proper test password';
 const PASS_HASH=`${'0'.repeat(32)}:${'0'.repeat(128)}`;
@@ -49,6 +49,12 @@ test('Victor is one shared portrait with ego lines, and notices stay pruned to t
  assert.equal(bytes.subarray(0,4).toString('hex'),'89504e47',`${BAN_ENFORCER.image} is a transparent PNG`);
  assert.equal(bytes.readUInt32BE(20),640,'portrait is 640 tall like the hosts');
  assert.ok(statSync(file).size<600000,'one shared portrait, web-sized');
+ const announceFile=new URL(`../public/${BAN_ENFORCER.announceImage}`,import.meta.url);
+ const announceBytes=readFileSync(announceFile);
+ assert.equal(BAN_ENFORCER.announceImage,'host-victor-announce.png');
+ assert.equal(announceBytes.subarray(0,4).toString('hex'),'89504e47','the announcing pose is a transparent PNG');
+ assert.equal(announceBytes.readUInt32BE(20),640,'the announcing pose is 640 tall');
+ assert.ok(statSync(announceFile).size<600000&&ANNOUNCEMENT_KEEP===25,'one shared announce pose, web-sized, notices pruned');
 
  const {db,origin,user,banViaAdmin}=await boot(t);
  const admin=user('bossman','Boss','admin');
@@ -146,4 +152,60 @@ test('a first-time visitor sees only the latest ban, not a queue of history',asy
  assert.equal(w.localStorage.getItem('bzxBanSeen'),String(db.prepare('SELECT max(id) id FROM ban_notices').get().id));
  await new Promise(r=>setTimeout(r,400));
  assert.equal(w.document.querySelector('.ban-overlay'),null,'no backlog queue follows');
+});
+
+test('admins write announcements in the console block and Victor reads them back pruned',async t=>{
+ const {db,origin,user}=await boot(t);
+ const admin=user('bossman','Boss','admin');
+ const adminPage=await (await fetch(origin+'/admin',{headers:{cookie:admin.cookie}})).text();
+ assert.ok(adminPage.includes('id="admin-announcements"')&&adminPage.includes('action="/admin/announcements"'),'admin console carries Victor’s announcement block');
+ const post=async(title,body)=>{
+  const r=await fetch(origin+'/admin/announcements',{method:'POST',redirect:'manual',headers:{cookie:admin.cookie,origin,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({title,body})});
+  await r.text();return r;
+ };
+ const ins=db.prepare('INSERT INTO announcements(title,body,by_name,created) VALUES(?,?,?,?)');
+ for(let i=0;i<30;i++)ins.run(`Filler ${i}`,'x','Boss',Date.now()-i);
+ const r=await post('Grand Finals Tonight','Be there at 7 PM sharp — lobby doors open early.');
+ assert.equal(r.status,303,'sending redirects back to the console block');
+ assert.equal(Number(db.prepare('SELECT count(*) n FROM announcements').get().n),ANNOUNCEMENT_KEEP,'older announcements are pruned so storage never bloats');
+ const maxId=Number(db.prepare('SELECT max(id) id FROM announcements').get().id);
+ const res=await fetch(origin+`/api/announcements?after=${maxId-1}`);
+ assert.equal(res.status,200);
+ const body=await res.json();
+ assert.equal(body.enforcer.image,'host-victor-announce.png','Victor presents in his announcing pose');
+ assert.equal(body.announcements.length,1);
+ const [a]=body.announcements;
+ assert.equal(a.title,'Grand Finals Tonight');
+ assert.match(a.body,/7 PM/);
+ assert.equal(a.by,'Boss');
+ const later=await (await fetch(origin+`/api/announcements?after=${a.id}`)).json();
+ assert.deepEqual(later.announcements,[],'a browser that saw it never sees it again');
+ const css=await (await fetch(origin+'/style.css')).text();
+ assert.ok(css.includes('.ann-overlay')&&css.includes('annRise'),'the gold broadcast styles ship with the site');
+});
+
+test('Victor presents an announcement in gold on a click-to-close screen, exactly once',async t=>{
+ const {db,origin}=await boot(t);
+ db.prepare('INSERT INTO announcements(title,body,by_name,created) VALUES(?,?,?,?)').run('Grand Finals Tonight','Be there at 7 PM sharp — lobby doors open early.','Boss',Date.now());
+ const page=await (await fetch(origin+'/')).text();
+ const {dom,errors}=jsdomFor(t,page,origin+'/');
+ const w=dom.window;
+ w.localStorage.setItem('bzxAnnSeen','0'); /* offline when it was sent */
+ w.fetch=async url=>fetch(new URL(url,w.location.href));
+ w.eval(script);
+ t.after(()=>{w.close();assert.deepEqual(errors,[]);});
+ await waitFor(()=>w.document.querySelector('.ann-overlay'));
+ const root=w.document.querySelector('.ann-overlay');
+ assert.equal(root.querySelector('.ann-title').textContent,'Grand Finals Tonight');
+ assert.match(root.querySelector('.ann-body').textContent,/7 PM/);
+ assert.equal(root.querySelector('.ann-victor').getAttribute('src'),'/host-victor-announce.png','Victor presents in his announcing pose');
+ assert.ok(root.querySelectorAll('.ann-spark').length>=8,'gold sparks rise around him');
+ assert.ok(root.querySelector('.ann-rays'),'rotating gold rays back the screen');
+ assert.equal(w.document.querySelector('.ban-overlay'),null,'the red ban screen stays out of an announcement');
+ root.click();
+ await waitFor(()=>!w.document.querySelector('.ann-overlay'));
+ assert.equal(w.localStorage.getItem('bzxAnnSeen'),String(db.prepare('SELECT max(id) id FROM announcements').get().id),'only the seen id is remembered');
+ w.document.dispatchEvent(new w.Event('visibilitychange'));
+ await new Promise(r=>setTimeout(r,400));
+ assert.equal(w.document.querySelector('.ann-overlay'),null,'shown exactly once, then freed');
 });
