@@ -93,8 +93,8 @@
   /* ----- Arena hosts: Aanya (welcome), Zara (tournaments), Meera (squads & rankings) -----
      The dock is rendered once by the shell (outside <main>) with all host data in a
      <template>. Here we mirror the server's message picker for SPA navigations and
-     layer on the living-host behaviours: tap reactions (double-tap for her secret),
-     tapping her bubble to send her off with a goodbye wave, two-way chats with
+     layer on the living-host behaviours: one tap on her sends her off for good
+     (remembered across visits, and the dock never shows on /login or /signup), two-way chats with
      tappable answers, Meera's community poll, returning-visitor streaks, festival
      and daypart flavour, seasonal outfits, URL-flag event reactions (joined,
      created, posted…), stat-driven milestone/goal lines, Aanya's guided tour,
@@ -104,12 +104,15 @@
   function arenaHostNow() { return (typeof window.__bzxHostNow === 'number' && window.__bzxHostNow) ? new Date(window.__bzxHostNow) : new Date(); }
   function hostStoreGet(key) { try { var v = window.localStorage.getItem(key); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
   function hostStoreSet(key, val) { try { window.localStorage.setItem(key, JSON.stringify(val)); } catch (e) {} }
+  /* One tap and she is gone for good: dismissal is remembered in
+     localStorage (not per section, not per tab session), so she does not
+     come back on the next navigation, reload or visit. */
   function arenaHostStore(read) {
-    try { return read ? window.sessionStorage.getItem('bzx-host-dismissed') || '' : ''; } catch (e) { return ''; }
+    try { return read ? window.localStorage.getItem('bzx-host-dismissed') || '' : ''; } catch (e) { return ''; }
   }
-  function arenaHostSetDismissed(context) {
-    arenaHostState.dismissedFor = context;
-    try { if (context) window.sessionStorage.setItem('bzx-host-dismissed', context); else window.sessionStorage.removeItem('bzx-host-dismissed'); } catch (e) {}
+  function arenaHostSetDismissed() {
+    arenaHostState.dismissedFor = 'dismissed';
+    try { window.localStorage.setItem('bzx-host-dismissed', 'dismissed'); } catch (e) {}
   }
   function arenaHostData() {
     if (arenaHostState.data) return arenaHostState.data;
@@ -127,7 +130,7 @@
     var clean = String(pathname || '/').split('?')[0].split('#')[0] || '/';
     if (clean.length > 1 && clean.charAt(clean.length - 1) === '/') clean = clean.slice(0, -1);
     if (/^\/(admin|organizer)(\/|$)/.test(clean)) return { context: 'hidden', hostId: 'aanya', hidden: true };
-    if (/^\/(login|signup)(\/|$)/.test(clean)) return { context: 'auth', hostId: 'aanya' };
+    if (/^\/(login|signup)(\/|$)/.test(clean)) return { context: 'auth', hostId: 'aanya', hidden: true }; /* no host on the doorway pages */
     if (clean === '/') return { context: 'home', hostId: 'aanya' };
     if (clean.indexOf('/tournaments/') === 0) return { context: 'tournament', hostId: 'zara' };
     if (clean === '/tournaments') return { context: 'tournaments', hostId: 'zara' };
@@ -412,8 +415,7 @@
       if (queued && !arenaHostState.queuedLine) arenaHostState.queuedLine = queued;
       if (!arenaHostState.statsPushed) {
         arenaHostState.statsPushed = true;
-        var routeNow = arenaHostContext(location.pathname);
-        if (arenaHostState.dismissedFor !== routeNow.context) syncArenaHost({ fresh: true });
+        if (!arenaHostState.dismissedFor) syncArenaHost({ fresh: true }); /* never resurrect a dismissed host */
       }
     }).catch(function () {});
   }
@@ -481,7 +483,7 @@
     var roleEl = dock.querySelector('[data-host-role]');
     if (roleEl) roleEl.textContent = host.name + ' · ' + host.role;
     var charBtn = dock.querySelector('[data-host-tap]');
-    if (charBtn) charBtn.setAttribute('aria-label', 'Get a reaction from ' + host.name);
+    if (charBtn) charBtn.setAttribute('aria-label', 'Dismiss ' + host.name + ', your arena host');
     var cta = dock.querySelector('[data-host-cta]');
     if (cta) cta.hidden = !!name || context === 'auth';
     if (lineEl && fresh) {
@@ -509,6 +511,28 @@
     arenaHostState.context = context;
     return true;
   }
+  /* One tap on her (character or bubble) sends her off with a goodbye wave
+     and remembers the dismissal everywhere — she does not come back on the
+     next section, reload or visit. Taps that navigate away (the Sign up
+     free button/link to /signup) dismiss instantly instead of waving. */
+  function dismissArenaHost(immediate) {
+    arenaHostState.guide = false;
+    clearTimeout(arenaHostState.chatTimer);
+    arenaHostSetDismissed();
+    var dock = document.querySelector('[data-arena-host]');
+    if (!dock) return;
+    if (immediate || reduce) {
+      dock.classList.remove('is-leaving');
+      dock.hidden = true;
+      return;
+    }
+    var host = arenaHostState.data && arenaHostState.data.hosts[arenaHostState.hostId];
+    var name = dock.getAttribute('data-host-user') || '';
+    var bye = host ? arenaHostPick(host.goodbye || [], name, '') : null;
+    if (bye) showHostMessage({ line: arenaHostFill(bye, name), links: [], kind: 'goodbye' });
+    dock.classList.add('is-leaving');
+    setTimeout(function () { dock.hidden = true; dock.classList.remove('is-leaving'); }, 500);
+  }
   function syncArenaHost(opts) {
     var dock = document.querySelector('[data-arena-host]');
     if (!dock) return;
@@ -520,24 +544,26 @@
       return;
     }
     if (!arenaHostState.dismissedFor) arenaHostState.dismissedFor = arenaHostStore(true);
+    if (arenaHostState.dismissedFor) {
+      dock.hidden = true; /* dismissed once — never again, in any section */
+      arenaHostState.context = route.context;
+      arenaHostState.hostId = route.hostId;
+      arenaHostCollect(route.hostId); /* visiting still earns her sticker */
+      return;
+    }
     var changed = arenaHostState.context !== route.context || arenaHostState.hostId !== route.hostId;
     if (changed) arenaHostState.nudgedFor = '';
     var fresh = !!(opts && opts.fresh) || changed || !arenaHostState.context;
     renderArenaHost(route.hostId, route.context, fresh);
-    if (arenaHostState.dismissedFor === route.context && !fresh) {
-      dock.hidden = true; /* sent away in this section; a new section brings her back */
-      return;
-    }
     dock.hidden = false;
     if (fresh) {
       arenaHostCollect(route.hostId);
       arenaHostAnimate(dock);
     }
   }
-  /* Taps: the character reacts (double-tap for her secret), chat answers and
-     poll votes ride their chips, and tapping her bubble — anywhere but a
-     link — sends her off with a goodbye wave for this section. */
-  var arenaHostTapAt = 0;
+  /* Taps: chat answers and poll votes ride their chips; one tap on her
+     character or bubble dismisses her for good, and the Sign up free
+     button/link navigates to /signup and dismisses her on the way. */
   document.addEventListener('click', function (e) {
     var target = e.target;
     if (!target.closest) return;
@@ -567,36 +593,22 @@
     }
     var pollBtn = target.closest('[data-host-poll]');
     if (pollBtn) { arenaHostVote(pollBtn.getAttribute('data-host-poll')); return; }
-    var charBtn = target.closest('[data-host-tap]');
-    if (charBtn) {
-      var dock = document.querySelector('[data-arena-host]');
-      var host = arenaHostState.data && arenaHostState.data.hosts[arenaHostState.hostId];
-      if (!dock || !host) return;
-      clearTimeout(arenaHostState.chatTimer);
-      var name = dock.getAttribute('data-host-user') || '';
-      var lineEl = dock.querySelector('[data-host-line]');
-      var nowMs = Date.now();
-      var dbl = nowMs - arenaHostTapAt < 450;
-      arenaHostTapAt = nowMs;
-      var tapPick = dbl && host.doubleTapLine ? host.doubleTapLine : arenaHostPick(host.tapLines || [], name, lineEl ? lineEl.textContent : '');
-      if (tapPick) showHostMessage({ line: arenaHostFill(tapPick, name), links: [], kind: 'tap' });
+    var hostLink = target.closest('[data-arena-host] a[href]');
+    if (hostLink) {
+      /* Sign up free (button or link chip): go to /signup and disappear.
+         Other suggestion links just navigate. Plain clicks only — a
+         modified click opens a new tab and leaves this page untouched. */
+      if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+        var dest = '';
+        try { dest = new URL(hostLink.href, location.href).pathname; } catch (err) {}
+        if (hostLink.hasAttribute('data-host-cta') || dest === '/signup') dismissArenaHost(true);
+      }
       return;
     }
+    var charBtn = target.closest('[data-host-tap]');
+    if (charBtn) { dismissArenaHost(false); return; }
     var bubble = target.closest('[data-host-bubble]');
-    if (bubble && !target.closest('a')) {
-      arenaHostState.guide = false;
-      clearTimeout(arenaHostState.chatTimer);
-      var bdock = document.querySelector('[data-arena-host]');
-      if (!bdock) return;
-      var bhost = arenaHostState.data && arenaHostState.data.hosts[arenaHostState.hostId];
-      var bname = bdock.getAttribute('data-host-user') || '';
-      var bye = bhost ? arenaHostPick(bhost.goodbye || [], bname, '') : null;
-      if (bye && !reduce) showHostMessage({ line: arenaHostFill(bye, bname), links: [], kind: 'goodbye' });
-      arenaHostSetDismissed(arenaHostState.context === 'hidden' ? 'home' : (arenaHostState.context || arenaHostContext(location.pathname).context));
-      if (reduce) { bdock.classList.remove('is-leaving'); bdock.hidden = true; return; }
-      bdock.classList.add('is-leaving');
-      setTimeout(function () { bdock.hidden = true; bdock.classList.remove('is-leaving'); }, 500);
-    }
+    if (bubble) dismissArenaHost(false); /* link taps already returned above */
   });
   /* Idle nudge: still for a minute on a page and she pipes up once, kindly. */
   function arenaHostIdleFire() {
@@ -604,7 +616,7 @@
     var data = arenaHostState.data;
     if (!dock || dock.hidden || !data) return;
     var ctx = arenaHostState.context;
-    if (!ctx || ctx === 'hidden' || arenaHostState.guide || arenaHostState.nudgedFor === ctx) return;
+    if (!ctx || ctx === 'hidden' || arenaHostState.dismissedFor || arenaHostState.guide || arenaHostState.nudgedFor === ctx) return;
     var host = data.hosts[arenaHostState.hostId];
     if (!host) return;
     var name = dock.getAttribute('data-host-user') || '';
