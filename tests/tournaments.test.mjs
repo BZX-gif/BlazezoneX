@@ -388,6 +388,13 @@ test('registration window gates visibility, planned match count and map selectio
  assert.equal(row.match_count,3);assert.equal(row.map_name,'Bermuda','tournament map is the Match 1 map');
  assert.deepEqual(JSON.parse(row.match_maps),['Bermuda','Kalahari','Purgatory'],'per-match map plan stored, aliases canonicalised');
  assert.ok(row.reg_starts<row.deadline&&row.deadline<row.starts);
+ // While it is still a draft, the host must be told players cannot see it yet
+ // and exactly how publishing ties visibility to the registration window.
+ const draftView=await html(cup.path,host.cookie);
+ assert.match(draftView,/still a draft/,'host is warned the draft is invisible to players');
+ assert.match(draftView,/appear at <b>registration start/);
+ assert.match(draftView,/Publish tournament/,'publish call-to-action is offered');
+ assert.match(draftView,/id="host-controls"/,'publish control room is anchor-linked');
  await status(`${cup.path}/status`,303,{status:'Published'},host.cookie);
 
  // Before registration start: host sees it, the public does not — anywhere.
@@ -397,6 +404,7 @@ test('registration window gates visibility, planned match count and map selectio
  await status(`${cup.path}/join`,404,{},player.cookie);
  const hostView=await html(cup.path,host.cookie);
  assert.match(hostView,/Registration<b>Opens /);assert.match(hostView,/Kalahari/);assert.match(hostView,/3 matches/);assert.match(hostView,/Match maps: 1\) Bermuda · 2\) Kalahari · 3\) Purgatory/);
+
 
  // Registration start arrives: visible everywhere and slots open.
  db.prepare('UPDATE tournaments SET reg_starts=? WHERE id=?').run(Date.now()-1000,cup.tid);
@@ -423,6 +431,7 @@ test('registration window gates visibility, planned match count and map selectio
  assert.match(page,/3 planned matches/);assert.match(page,/Match maps: 1\) Bermuda · 2\) Kalahari · 3\) Purgatory/);
  const hostPage=await html(cup.path,host.cookie);
  assert.match(hostPage,/All 3 planned matches are scheduled/);
+ assert.ok(!/still a draft/.test(hostPage),'draft warning disappears once published');
 
  // A single-match tournament: count 1 with its one map, capped at one match.
  const single=await app.createCup(host.cookie,{title:'One Match Cup',mode:'Solo',reg_start:future(60),deadline:future(120),starts:future(180),match_count:1,match_map_1:'Nexterra'});
