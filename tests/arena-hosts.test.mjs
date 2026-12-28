@@ -70,9 +70,9 @@ test('route mapping puts Aanya on home, Zara on tournaments and Meera on squads/
  assert.equal(hostContextForPath('/community').hostId,'aanya');
  assert.equal(hostContextForPath('/dashboard').hostId,'aanya');
  assert.equal(hostContextForPath('/something-else').hostId,'meera');
- assert.deepEqual(hostContextForPath('/login'),{context:'auth',hostId:'aanya',hidden:false});
+ assert.deepEqual(hostContextForPath('/login'),{context:'auth',hostId:'aanya',hidden:true});
  assert.equal(hostContextForPath('/signup').context,'auth');
- assert.equal(hostContextForPath('/signup').hidden,false);
+ assert.equal(hostContextForPath('/signup').hidden,true,'no host on the sign-up page');
  assert.equal(hostContextForPath('/admin').hidden,true);
  assert.equal(hostContextForPath('/organizer').hidden,true);
 });
@@ -223,7 +223,8 @@ test('SSR greets with the right host per page without disturbing the page itself
  assert.equal(hostOf(await html('/community')).name,'Aanya');
  const loginHtml=await html('/login');
  const login=hostOf(loginHtml);
- assert.equal(login.hidden,false,'the sign-in page has a host too');
+ assert.equal(login.hidden,true,'no floating host on the sign-in page');
+ assert.equal(hostOf(await html('/signup')).hidden,true,'no floating host on the sign-up page');
  assert.equal(login.name,'Aanya');assert.equal(login.context,'auth');
  assert.match(login.photo,/host-aanya-auth\.png/,'auth pages use the evening look');
  assert.equal(login.ctaHidden,true,'no self-referential signup button at the doorway');
@@ -320,7 +321,7 @@ async function waitFor(fn,timeout=4000){
  assert.fail('Timed out waiting for browser state');
 }
 
-test('in the browser hosts appear and speak with no buttons, invite guests to sign up, react to taps and wave off when dismissed',async t=>{
+test('in the browser hosts appear and speak with no buttons, invite guests to sign up, and one tap dismisses them for good',async t=>{
  const {html,origin}=await boot(t);
  const errors=[],vc=new VirtualConsole();vc.on('jsdomError',e=>errors.push(e));
  const dom=new JSDOM(await html('/'),{url:origin+'/',runScripts:'outside-only',pretendToBeVisual:true,virtualConsole:vc});
@@ -343,44 +344,51 @@ test('in the browser hosts appear and speak with no buttons, invite guests to si
  assert.equal(w.document.querySelector('[data-host-hide]'),null,'no Hide button');
  assert.equal(w.document.querySelector('[data-host-show]'),null,'no reopen button');
  assert.equal(w.document.querySelector('[data-host-tap]').tagName,'BUTTON','the character is the tap target');
- assert.match(w.document.querySelector('[data-host-tap]').getAttribute('aria-label'),/reaction/i,'the tap purpose is announced');
+ assert.match(w.document.querySelector('[data-host-tap]').getAttribute('aria-label'),/Dismiss Aanya/,'the tap purpose is announced');
  const firstLine=line();
 
- // Tapping the character earns a tap-only reaction; she stays.
+ // One tap on the character sends her off with a goodbye wave — for good.
  w.document.querySelector('[data-host-photo]').click();
- assert.equal(dock().hidden,false,'tapping her does not dismiss her');
- assert.ok(filledTap('aanya').includes(line()),'a tap reaction line is dealt');
- assert.notEqual(line(),firstLine);
-
- // Tapping her bubble (anywhere but a link) sends her off with a goodbye wave.
- w.document.querySelector('[data-host-bubble]').click();
  assert.ok(ARENA_HOSTS.aanya.goodbye.map(l=>fillHostLine(l,'')).includes(line()),'a goodbye line is dealt as she leaves');
  assert.ok(dock().classList.contains('is-leaving'),'the goodbye wave begins');
  await waitFor(()=>dock().hidden===true);
+ assert.equal(w.localStorage.getItem('bzx-host-dismissed'),'dismissed','the dismissal is remembered in this browser');
 
- // Clicking Tournaments brings Zara in with a fresh line (guest CTA still shown).
+ // Navigating elsewhere does not bring any host back.
  w.document.querySelector('.site-nav a[href="/tournaments"]').dispatchEvent(new w.MouseEvent('click',{bubbles:true,cancelable:true,button:0}));
- await waitFor(()=>name()==='Zara'&&w.location.pathname==='/tournaments'&&!dock().hidden);
- assert.equal(dock().getAttribute('data-host-context'),'tournaments');
- assert.ok(line().length>10&&line()!==firstLine,'each appearance deals a fresh line');
- assert.equal(cta().hidden,false);
- assert.match(w.document.querySelector('[data-host-photo]').getAttribute('src'),/host-zara(-trophy)?\.png/);
+ await waitFor(()=>w.location.pathname==='/tournaments');
+ assert.equal(dock().hidden,true,'dismissed hosts stay gone after navigation');
 
- // Tapping Zara reacts; tapping her bubble dismisses her; re-tapping Tournaments brings her back fresh.
- w.document.querySelector('[data-host-tap]').click();
- assert.equal(dock().hidden,false);
- assert.ok(filledTap('zara').includes(line()),'Zara reacts to a tap');
- const zaraLine=line();
+ // Tapping her bubble area now does nothing — she stays gone.
  w.document.querySelector('[data-host-bubble]').click();
- await waitFor(()=>dock().hidden===true);
+ assert.equal(dock().hidden,true,'a dismissed host cannot be tapped back');
+ // Re-tapping the current section or heading home never resurrects her.
  w.document.querySelector('.site-nav a[href="/tournaments"]').dispatchEvent(new w.MouseEvent('click',{bubbles:true,cancelable:true,button:0}));
- await waitFor(()=>!dock().hidden&&name()==='Zara');
- assert.notEqual(line(),zaraLine,'returning deals a different line');
-
- // Navigating home returns to Aanya.
+ await waitFor(()=>w.location.pathname==='/tournaments');
+ assert.equal(dock().hidden,true,'re-tapping the current section does not bring her back');
  w.document.querySelector('.brand').dispatchEvent(new w.MouseEvent('click',{bubbles:true,cancelable:true,button:0}));
- await waitFor(()=>name()==='Aanya'&&w.location.pathname==='/');
- assert.equal(dock().hidden,false);
+ await waitFor(()=>w.location.pathname==='/');
+ assert.equal(dock().hidden,true,'she stays dismissed on the way home too');
+ assert.deepEqual(errors,[]);
+});
+
+test('the Sign up free button leads to /signup and dismisses the host for good',async t=>{
+ const {html,origin}=await boot(t);
+ const errors=[],vc=new VirtualConsole();vc.on('jsdomError',e=>errors.push(e));
+ const dom=new JSDOM(await html('/'),{url:origin+'/',runScripts:'outside-only',pretendToBeVisual:true,virtualConsole:vc});
+ const w=dom.window;w.scrollTo=()=>{};w.matchMedia=()=>({matches:false,addEventListener(){},removeEventListener(){}});
+ w.__bzxHostNow=new Date(2026,5,15,10,0).getTime();
+ w.fetch=async url=>fetch(new URL(url,w.location.href));
+ w.eval(script);t.after(()=>{w.close();assert.deepEqual(errors,[]);});
+ const dock=()=>w.document.querySelector('[data-arena-host]');
+ assert.equal(dock().hidden,false,'she is showing before the tap');
+ assert.equal(w.document.querySelector('[data-host-cta]').hidden,false,'guests see Sign up free');
+ w.document.querySelector('[data-host-cta]').click();
+ await waitFor(()=>w.location.pathname==='/signup'&&dock().hidden===true);
+ assert.equal(w.localStorage.getItem('bzx-host-dismissed'),'dismissed','following Sign up free dismisses her');
+ w.document.querySelector('.brand').dispatchEvent(new w.MouseEvent('click',{bubbles:true,cancelable:true,button:0}));
+ await waitFor(()=>w.location.pathname==='/');
+ assert.equal(dock().hidden,true,'she does not come back after signup');
  assert.deepEqual(errors,[]);
 });
 
@@ -429,7 +437,7 @@ function jsdomFor(t,page,url){
  return {errors,dom:new JSDOM(page,{url,runScripts:'outside-only',pretendToBeVisual:true,virtualConsole:vc})};
 }
 
-test('double-tapping the character deals her secret line',async t=>{
+test('tapping the character once dismisses her for good',async t=>{
  const {html,origin}=await boot(t);
  const {dom,errors}=jsdomFor(t,await html('/'),origin+'/');
  const w=dom.window;neutralWindow(w);
@@ -437,8 +445,12 @@ test('double-tapping the character deals her secret line',async t=>{
  w.Math.random=()=>0.9;
  w.eval(script);t.after(()=>{w.close();assert.deepEqual(errors,[]);});
  const btn=w.document.querySelector('[data-host-tap]');
- btn.click();btn.click();
- assert.equal(w.document.querySelector('[data-host-line]').textContent,fillHostLine(ARENA_HOSTS.aanya.doubleTapLine,''),'double-tap deals the secret line');
+ btn.click();
+ assert.ok(ARENA_HOSTS.aanya.goodbye.map(l=>fillHostLine(l,'')).includes(w.document.querySelector('[data-host-line]').textContent),'one tap deals a goodbye line');
+ await waitFor(()=>w.document.querySelector('[data-arena-host]').hidden===true);
+ assert.equal(w.localStorage.getItem('bzx-host-dismissed'),'dismissed','one tap is remembered across visits');
+ btn.click();
+ assert.equal(w.document.querySelector('[data-arena-host]').hidden,true,'she stays gone');
 });
 
 test('two-way chats: she asks, answers react, and Aanya can guide the tour',async t=>{
@@ -644,21 +656,22 @@ test('seasonal outfits swap by date in the server markup',()=>{
  assert.match(photoOf(xmas),/host-zara-trophy\.png/,'New Year week shows trophy Zara');
 });
 
-test('the sign-in page hosts Aanya in her evening look, reacting to taps',async t=>{
+test('auth pages stay host-free: no floating host on sign-in or sign-up',async t=>{
  const {html,origin}=await boot(t);
- const {dom,errors}=jsdomFor(t,await html('/login'),origin+'/login');
- const w=dom.window;neutralWindow(w);
- w.fetch=async url=>fetch(new URL(url,w.location.href));
- w.Math.random=()=>0.9;
- w.eval(script);t.after(()=>{w.close();assert.deepEqual(errors,[]);});
- const dock=()=>w.document.querySelector('[data-arena-host]');
- assert.equal(dock().hidden,false,'she appears on the sign-in page');
- assert.equal(w.document.querySelector('[data-host-role]').textContent.split(' ·')[0],'Aanya');
- assert.match(w.document.querySelector('[data-host-photo]').getAttribute('src'),/host-aanya-auth\.png/,'the evening look is worn at the doorway');
- assert.equal(w.document.querySelector('[data-host-cta]').hidden,true,'no self-referential signup button');
- w.document.querySelector('[data-host-tap]').click();
- assert.ok(ARENA_HOSTS.aanya.tapLines.map(l=>fillHostLine(l,'')).includes(w.document.querySelector('[data-host-line]').textContent),'she still reacts to taps');
- w.document.querySelector('[data-host-bubble]').click();
- await waitFor(()=>dock().hidden===true);
- assert.deepEqual(errors,[]);
+ for(const path of ['/login','/signup']){
+  const {dom,errors}=jsdomFor(t,await html(path),origin+path);
+  const w=dom.window;neutralWindow(w);
+  w.fetch=async url=>fetch(new URL(url,w.location.href));
+  w.Math.random=()=>0.9;
+  w.eval(script);t.after(()=>{w.close();assert.deepEqual(errors,[]);});
+  const dock=()=>w.document.querySelector('[data-arena-host]');
+  assert.equal(dock().hidden,true,`no host dock shows on ${path}`);
+  assert.equal(w.document.querySelector('[data-host-role]').textContent.split(' ·')[0],'Aanya','the hidden dock still carries Aanya');
+  assert.match(w.document.querySelector('[data-host-photo]').getAttribute('src'),/host-aanya-auth\.png/,'the hidden dock wears the evening look');
+  assert.equal(w.document.querySelector('[data-host-cta]').hidden,true,'no self-referential signup button');
+  w.document.querySelector('[data-host-tap]').click();
+  w.document.querySelector('[data-host-bubble]').click();
+  assert.equal(dock().hidden,true,'taps cannot summon her on auth pages');
+  assert.deepEqual(errors,[]);
+ }
 });
