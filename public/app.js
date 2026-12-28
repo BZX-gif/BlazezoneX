@@ -1007,6 +1007,17 @@
             return false;
           }
         }
+        var regStart = form.querySelector('[name="reg_start"]');
+        var regEnd = form.querySelector('[name="deadline"]');
+        var firstMatch = form.querySelector('[name="starts"]');
+        if (regStart && regEnd && firstMatch && regStart.value && regEnd.value && firstMatch.value &&
+            !(regStart.value < regEnd.value && regEnd.value < firstMatch.value)) {
+          regStart.setCustomValidity('Registration start must be before registration end, and registration end must be before the first match.');
+          regStart.reportValidity();
+          regStart.setCustomValidity('');
+          regStart.focus();
+          return false;
+        }
         return true;
       }
       next.addEventListener('click', function () { if (validate(current)) render(current + 1, true); });

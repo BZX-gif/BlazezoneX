@@ -6,12 +6,12 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {migrateSqlite} from '../lib/sqlite-migrate.mjs';
 import {createApp} from '../server.mjs';
-import {formatInfo,istDayWindow,buildLeaderboard,matchPlacement,placementPoints,DEFAULT_PLACEMENT} from '../lib/competition.mjs';
+import {formatInfo,istDayWindow,buildLeaderboard,matchPlacement,placementPoints,DEFAULT_PLACEMENT,MAX_MATCHES,isRegistrationOpen,isTournamentVisible,normalizeMapName,normalizeMatchCount,plannedMatchLimit,validateTournamentSchedule} from '../lib/competition.mjs';
 
 const PASS_HASH=`${'0'.repeat(32)}:${'0'.repeat(128)}`;
 const future=m=>new Date(Date.now()+19800000+m*60000).toISOString().slice(0,16);
 const past=m=>new Date(Date.now()+19800000-m*60000).toISOString().slice(0,16);
-const baseDraft={title:'Arena Cup',description:'Official custom lobby',rules:'Play fair',starts:future(120),deadline:future(60)};
+const baseDraft={title:'Arena Cup',description:'Official custom lobby',rules:'Play fair',reg_start:past(1),starts:future(120),deadline:future(60),match_count:3,map_name:'Kalahari'};
 
 async function boot(t,options={}){
  const {server,db}=createApp(':memory:','',{adminEmail:'owner@example.org',...options});
@@ -57,6 +57,20 @@ test('format rules, IST daily window and leaderboard tie-breakers',()=>{
  }
  assert.equal(formatInfo({mode:'Squad',entry_type:'teams',capacity:2}).capacity,2); // legacy smaller lobby
  assert.equal(formatInfo({mode:'Duo',entry_type:'teams',capacity:48}).capacity,24); // forged larger cap clamped
+ // Schedule plan helpers: maps (incl. common spellings), match counts, visibility window.
+ assert.equal(normalizeMapName('Bermuda'),'Bermuda');assert.equal(normalizeMapName('barmuda'),'Bermuda');
+ assert.equal(normalizeMapName('Purgatory'),'Purgatory');assert.equal(normalizeMapName('Kalhari'),'Kalahari');
+ assert.equal(normalizeMapName('NexTerra'),'Nexterra');assert.equal(normalizeMapName('Atlantis'),null);
+ assert.equal(normalizeMatchCount('2'),2);assert.equal(normalizeMatchCount('6'),6);
+ assert.equal(normalizeMatchCount('1'),null);assert.equal(normalizeMatchCount('7'),null);assert.equal(normalizeMatchCount('many'),null);
+ assert.equal(plannedMatchLimit({match_count:4}),4);assert.equal(plannedMatchLimit({match_count:0}),MAX_MATCHES);
+ assert.equal(validateTournamentSchedule({regStarts:10,deadline:20,starts:30}),'');
+ assert.match(validateTournamentSchedule({regStarts:20,deadline:10,starts:30}),/Registration start/);
+ const sched={status:'Published',reg_starts:100,deadline:200,starts:300};
+ assert.equal(isTournamentVisible(sched,50),false,'hidden before registration start');
+ assert.equal(isRegistrationOpen(sched,50),false);
+ assert.equal(isTournamentVisible(sched,150),true);assert.equal(isRegistrationOpen(sched,150),true);
+ assert.equal(isTournamentVisible(sched,250),true);assert.equal(isRegistrationOpen(sched,250),false,'closed at registration end');
  assert.deepEqual(matchPlacement({placement:'[20,5,0]'}),[20,5,0]);
  assert.deepEqual(matchPlacement({placement:[15,10]}),[15,10]);
  assert.deepEqual(matchPlacement({placement:'15, 10, 5'}),[15,10,5]);
@@ -342,6 +356,69 @@ test('joined-only Room ID & password, host-only finish gate and Solo / Duo / Squ
  assert.match(sqHostView,/sheet-form squad/);assert.match(sqHostView,/Team finish #/);
  const sqHtml=await html(squad.path);
  assert.match(sqHtml,/lb-squad/);assert.match(sqHtml,/WWCD/);assert.match(sqHtml,/Alpha Four/);assert.match(sqHtml,/Omega Four/);
+});
+
+test('registration window gates visibility, planned match count and map selection',async t=>{
+ const app=await boot(t);const {db,status,html,directUser}=app;
+ const host=directUser('schedhost','organizer');db.prepare("UPDATE users SET org_name='Schedule Ops',org_status='approved' WHERE handle='schedhost'").run();
+ const player=directUser('schedplayer'),late=directUser('schedlate');
+ const title='Scheduled Window Cup';
+ const wizard=await html('/organizer',host.cookie);
+ for(const label of ['Registration start (IST)','Registration end (IST)','First match start (IST)','Number of matches','>Map</span>'])assert.ok(wizard.includes(label),`creator wizard includes ${label}`);
+ for(const opt of ['<option value="2"','<option value="3"','<option value="4"','<option value="5"','<option value="6"','>Bermuda</option>','>Purgatory</option>','>Kalahari</option>','>Nexterra</option>'])assert.ok(wizard.includes(opt),`creator wizard offers ${opt}`);
+
+ // Bad order / bad plan values are rejected before anything is stored.
+ await status('/tournaments',400,{title,description:'Timed cup',rules:'Play fair',mode:'Solo',reg_start:future(90),deadline:future(60),starts:future(180),match_count:3,map_name:'Bermuda'},host.cookie);
+ await status('/tournaments',400,{title,description:'Timed cup',rules:'Play fair',mode:'Solo',reg_start:future(30),deadline:future(60),starts:future(180),match_count:7,map_name:'Bermuda'},host.cookie);
+ await status('/tournaments',400,{title,description:'Timed cup',rules:'Play fair',mode:'Solo',reg_start:future(30),deadline:future(60),starts:future(180),match_count:3,map_name:'Atlantis'},host.cookie);
+ assert.equal(app.count('SELECT count(*) n FROM tournaments WHERE owner=?',host.uid),0);
+
+ const cup=await app.createCup(host.cookie,{title,mode:'Solo',reg_start:future(60),deadline:future(120),starts:future(180),match_count:4,map_name:'kalhari'});
+ const row=db.prepare('SELECT reg_starts,deadline,starts,match_count,map_name,status FROM tournaments WHERE id=?').get(cup.tid);
+ assert.equal(row.match_count,4);assert.equal(row.map_name,'Kalahari','map aliases are stored with the canonical spelling');
+ assert.ok(row.reg_starts<row.deadline&&row.deadline<row.starts);
+ await status(`${cup.path}/status`,303,{status:'Published'},host.cookie);
+
+ // Before registration start: host sees it, the public does not — anywhere.
+ assert.ok(!(await html('/tournaments')).includes(title),'hidden from the arena list before registration start');
+ assert.ok(!(await html('/')).includes(title),'hidden from the home page before registration start');
+ await status(cup.path,404);
+ await status(`${cup.path}/join`,404,{},player.cookie);
+ const hostView=await html(cup.path,host.cookie);
+ assert.match(hostView,/Registration<b>Opens /);assert.match(hostView,/Kalahari/);assert.match(hostView,/4 matches/);
+
+ // Registration start arrives: visible everywhere and slots open.
+ db.prepare('UPDATE tournaments SET reg_starts=? WHERE id=?').run(Date.now()-1000,cup.tid);
+ assert.match(await html('/tournaments'),/Scheduled Window Cup/);
+ assert.match(await html('/tournaments?state=Registration+open'),/Scheduled Window Cup/);
+ await status(`${cup.path}/join`,303,{},player.cookie);
+
+ // Registration end arrives: closed again, even though matches are future.
+ db.prepare('UPDATE tournaments SET deadline=? WHERE id=?').run(Date.now()-1000,cup.tid);
+ assert.ok(!(await html('/tournaments?state=Registration+open')).includes(title),'registration-open filter drops it at the end time');
+ await status(`${cup.path}/join`,409,{},late.cookie);
+ assert.match(await html(cup.path),/Registration is closed/);
+ db.prepare('UPDATE tournaments SET deadline=? WHERE id=?').run(Date.now()+3600000,cup.tid);
+
+ // Planned matches: exactly 4 may be scheduled, each with its own time + map.
+ await status(`${cup.path}/match`,303,{title:'W M1',starts:future(180),placement:'12,9',kill_points:1},host.cookie); // map defaults to tournament map
+ await status(`${cup.path}/match`,303,{title:'W M2',starts:future(181),placement:'12,9',kill_points:1,map_name:'Bermuda'},host.cookie);
+ await status(`${cup.path}/match`,303,{title:'W M3',starts:future(182),placement:'12,9',kill_points:1,map_name:'Purgatory'},host.cookie);
+ await status(`${cup.path}/match`,303,{title:'W M4',starts:future(183),placement:'12,9',kill_points:1,map_name:'Nexterra'},host.cookie);
+ await status(`${cup.path}/match`,409,{title:'W M5',starts:future(184),placement:'12,9',kill_points:1,map_name:'Bermuda'},host.cookie);
+ assert.deepEqual(db.prepare('SELECT title,map_name FROM matches WHERE tid=? ORDER BY starts').all(cup.tid).map(m=>[m.title,m.map_name]),
+  [['W M1','Kalahari'],['W M2','Bermuda'],['W M3','Purgatory'],['W M4','Nexterra']]);
+ const page=await html(cup.path);
+ assert.match(page,/4 planned matches/);assert.match(page,/Kalahari/);assert.match(page,/Nexterra/);
+ const hostPage=await html(cup.path,host.cookie);
+ assert.match(hostPage,/All 4 planned matches are scheduled/);
+
+ // Draft editing can fix the whole schedule plan before publishing.
+ const host2=directUser('schedhost2','organizer');db.prepare("UPDATE users SET org_name='Schedule Two',org_status='approved' WHERE handle='schedhost2'").run();
+ const draft=await app.createCup(host2.cookie,{title:'Editable Schedule Cup',mode:'Solo',reg_start:future(60),deadline:future(120),starts:future(180),match_count:2,map_name:'Bermuda'});
+ await status(`${draft.path}/edit`,303,{title:'Editable Schedule Cup',description:'Official custom lobby',rules:'Play fair',mode:'Solo',reg_start:future(30),deadline:future(60),starts:future(90),match_count:6,map_name:'nexterra'},host2.cookie);
+ const edited=db.prepare('SELECT match_count,map_name FROM tournaments WHERE id=?').get(draft.tid);
+ assert.deepEqual({...edited},{match_count:6,map_name:'Nexterra'});
 });
 
 function countNullPositions(db,mid){
