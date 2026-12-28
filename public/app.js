@@ -732,6 +732,7 @@
       if (searchDialog && searchDialog.open) searchDialog.close();
       syncRoleFields(main);
       syncFormatPickers(main);
+      syncAllMatchMapFields(main);
       initializeTournamentWizards(main);
       initializeIntelligence(main);
       syncArenaHost();
@@ -974,6 +975,26 @@
     if (e.target && e.target.closest && e.target.closest('[data-format-picker]')) syncFormatPickers(e.target.form || document);
   });
 
+  /* ----- Per-match map pickers: show one map dropdown per planned match ----- */
+  function syncMatchMapFields(countSelect) {
+    if (!countSelect) return;
+    var scope = (countSelect.closest && countSelect.closest('[data-schedule-fields]')) || countSelect.form || document;
+    var count = parseInt(countSelect.value, 10);
+    if (!count || count < 1) count = 1;
+    [].forEach.call(scope.querySelectorAll('[data-match-map]'), function (row) {
+      var idx = parseInt(row.getAttribute('data-match-map'), 10);
+      row.hidden = idx > count;
+      var sel = row.querySelector('select');
+      if (sel) sel.disabled = idx > count;
+    });
+  }
+  function syncAllMatchMapFields(scope) {
+    [].forEach.call((scope || document).querySelectorAll('[data-schedule-fields] select[name="match_count"]'), syncMatchMapFields);
+  }
+  document.addEventListener('change', function (e) {
+    if (e.target && e.target.name === 'match_count') syncMatchMapFields(e.target);
+  });
+
   /* ----- Guided tournament setup (progressive enhancement; plain form still submits) ----- */
   function initializeTournamentWizards(scope) {
     [].forEach.call((scope || document).querySelectorAll('[data-tournament-wizard]'), function (form) {
@@ -1148,6 +1169,7 @@
   }
 
   syncFormatPickers(document);
+  syncAllMatchMapFields(document);
   initializeTournamentWizards(document);
 
   /* ----- Tap-to-copy (tournament & room codes) ----- */
