@@ -69,6 +69,7 @@ const icons={
  download:'<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
  trash:'<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/>',
  share:'<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.5 6.8-4M8.6 13.5l6.8 4"/>',
+ link:'<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
  close:'<path d="m6 6 12 12M18 6 6 18"/>',
  compare:'<path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/>'
 };
@@ -140,11 +141,12 @@ const featureVisual=kind=>{
  };
  return `<svg class="feature-visual" viewBox="0 0 160 120" fill="none" aria-hidden="true"><g stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${shapes[kind]||shapes.tournaments}</g></svg>`;
 };
-function layout(path,u,body,{baseUrl}){
- const shareImage=esc(`${baseUrl}/blazezonex-share.jpg?v=${version('blazezonex-share.jpg')}`);
- const shareAlt='BlazeZoneX — Feel the fire. Own the zone. Three esports players stand in front of a glowing violet and cyan X.';
+function layout(path,u,body,{baseUrl,metaTitle='',metaDesc='',metaImage='',metaAlt='',metaType='website',metaImageWidth=1200,metaImageHeight=630}){
+ const shareImage=esc(metaImage?`${baseUrl}${metaImage}`:`${baseUrl}/blazezonex-share.jpg?v=${version('blazezonex-share.jpg')}`);
+ const shareAlt=metaAlt||'BlazeZoneX — Feel the fire. Own the zone. Three esports players stand in front of a glowing violet and cyan X.';
  const current=href=>path===href||(href!=='/'&&path.startsWith(href+'/'));
- const [title,desc]=pageMeta(path),rawTheme=path.split('/').filter(Boolean)[0]||'home';
+ const [pageTitle,pageDesc]=pageMeta(path),rawTheme=path.split('/').filter(Boolean)[0]||'home';
+ const title=metaTitle||pageTitle,desc=metaDesc||pageDesc;
  const theme=['home','tournaments','events','squads','rankings','community','dashboard','organizer','admin','login','signup','players','info','search','intelligence'].includes(rawTheme)?rawTheme:'home';
  return `<!doctype html>
 <html lang="en">
@@ -154,7 +156,7 @@ function layout(path,u,body,{baseUrl}){
 <meta name="theme-color" content="#070914">
 <meta name="color-scheme" content="dark">
 <meta name="description" content="${esc(desc)}">
-<meta property="og:type" content="website">
+<meta property="og:type" content="${esc(metaType)}">
 <meta property="og:site_name" content="BlazeZoneX">
 <meta property="og:title" content="${esc(title)}">
 <meta property="og:description" content="${esc(desc)}">
@@ -162,8 +164,8 @@ function layout(path,u,body,{baseUrl}){
 <meta property="og:image" content="${shareImage}">${baseUrl.startsWith('https:')?`
 <meta property="og:image:secure_url" content="${shareImage}">`:''}
 <meta property="og:image:type" content="image/jpeg">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
+<meta property="og:image:width" content="${Number(metaImageWidth)||1200}">
+<meta property="og:image:height" content="${Number(metaImageHeight)||630}">
 <meta property="og:image:alt" content="${esc(shareAlt)}">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="${esc(title)}">
@@ -301,8 +303,8 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
   res.writeHead=function(...args){return timedOut||res.headersSent||res.writableEnded?res:writeHead(...args);};
   res.end=function(...args){return timedOut||res.writableEnded?res:endResponse(...args);};
   let u,path='/',anonKey='';
-  const html=async(s,status=200)=>{
-   const doc=layout(path,u,(readOnly?`<p class="notice">${ic('alert')}<span>Read-only preview: accounts and registrations are unavailable on this deployment.</span></p>`:'')+s,{baseUrl});
+  const html=async(s,status=200,meta={})=>{
+   const doc=layout(path,u,(readOnly?`<p class="notice">${ic('alert')}<span>Read-only preview: accounts and registrations are unavailable on this deployment.</span></p>`:'')+s,{baseUrl,...meta});
    if(anonKey&&status===200&&!u){
     if(anonPages.size>=ANON_MAX)anonPages.delete(anonPages.keys().next().value);
     anonPages.set(anonKey,{epoch:contentEpoch,at:now(),doc});
@@ -710,7 +712,7 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
    const deletedMsg=page==='squads'&&!key?'Squad and all related reports permanently deleted. You can create a new squad whenever you are ready.':page==='organizer'?'Tournament permanently deleted along with all matches, room credentials, teams, registrations, scores and reports.':page==='admin'&&url.searchParams.has('deleted')?'Tournament permanently deleted — every match, room credential, team, registration, score row and linked report was removed and the space released.':'';
    const actionMsg=url.searchParams.has('joined')?'You have joined this squad — you are on the roster now, and your free-agent listing has been closed.':url.searchParams.has('requested')?'Join request sent. The captain will review it — track it under My join requests on your dashboard.':url.searchParams.has('approved')?'Player approved — they are on the roster now.':url.searchParams.has('left')?'You have left this squad.':url.searchParams.has('withdrawn')?'Your request has been withdrawn.':url.searchParams.has('banned')?'Account banned — every session revoked and all of their lobby slots released.':url.searchParams.has('unbanned')?'Account restored — they can sign in again.':url.searchParams.has('announced')?'Announcement sent — Victor is broadcasting it to every screen now.':'';
    const notice=deletedMsg&&url.searchParams.has('deleted')?`<p class="notice" role="status">${ic('check')}<span>${deletedMsg}</span></p>`:actionMsg?`<p class="notice" role="status">${ic('check')}<span>${actionMsg}</span></p>`:url.searchParams.has('saved')?`<p class="notice" role="status">${ic('check')}<span>Changes saved successfully.</span></p>`:'';
-   const show=s=>html(notice+s);
+   const show=(s,meta)=>html(notice+s,200,meta);
    const offset=(Math.min(1000,Math.max(1,parseInt(url.searchParams.get('p'),10)||1))-1);
    const pager=(size,rows)=>{const link=n=>{const q=new URLSearchParams(url.searchParams);q.set('p',n);return `?${esc(q.toString())}`;};return `<nav class="pager" aria-label="Pagination">${offset?`<a href="${link(offset)}">${ic('chevronLeft')}Previous</a>`:''}${rows.length===size?`<a href="${link(offset+2)}">Next${ic('chevronRight')}</a>`:''}</nav>`;};
    const dots=(n,max)=>`<span class="slots-dots" aria-hidden="true">${'<i class="on"></i>'.repeat(Math.min(n,max))}${'<i></i>'.repeat(Math.max(0,max-n))}</span>`;
@@ -889,6 +891,18 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
     const type=url.searchParams.get('type')==='organizers'?'organizers':'players',format=url.searchParams.get('mode')||'',rows=await rank(type,0,50,format);
     return download(res,rankingsCsv(type,rows),'text/csv; charset=utf-8',`blazezonex-${type}${modes.includes(format)?'-'+format.toLowerCase():''}-rankings.csv`);
    }
+   if(page==='t'&&key){
+    // Short share link: /t/<6-char code> → canonical tournament page. The same
+    // visibility gate as the detail page applies, so drafts and not-yet-open
+    // tournaments 404 for players instead of leaking their page.
+    const code=decodeURIComponent(key).toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,8);
+    const hit=code?await get('SELECT id FROM tournaments WHERE code=?',code):null;
+    if(!hit)fail('Tournament not found.',404);
+    const t=await tournament(hit.id);
+    const mineT=!!(u&&t&&t.owner===u.id);
+    if(!t||(t.status==='Draft'&&!mineT)||(!mineT&&!hasStaffAccess(u)&&!visibleAt(t)))fail('Tournament not found.',404);
+    res.writeHead(302,{Location:`/tournaments/${t.id}`});return res.end();
+   }
    if(page==='tournaments'){
     if(!key){
      let flash='';const codeSearch=(url.searchParams.get('code')||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,8);
@@ -952,13 +966,25 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
     const tournamentHero=`<section class="tournament-hero mode-${esc(String(t.mode).toLowerCase())}"><div class="tournament-hero-art" aria-hidden="true"></div><a class="back-link" href="/tournaments">${ic('chevronLeft')}Back to tournament arena</a><div class="tournament-hero-grid"><div class="tournament-hero-copy"><div class="tournament-badges"><span class="badge ${statusClass(t.status)}">${t.status==='Ongoing'?'<i></i>':''}${esc(t.status)}</span><span class="badge muted">${esc(fmt.shortLabel)}</span>${tournamentMapName(t)?`<span class="badge muted">${esc(tournamentMapName(t))}</span>`:''}${Number(t.match_count)>=1?`<span class="badge muted">${esc(t.match_count)} match${Number(t.match_count)===1?'':'es'}</span>`:''}${fmt.isRandom?'<span class="badge open">Open for random</span>':''}${t.private?'<span class="badge muted">Private</span>':''}</div><p class="eyebrow">Free Fire / ${esc(t.mode)} circuit</p><h1>${esc(t.title)}</h1><p class="tournament-host">Presented by <a href="/players/${esc(t.handle)}">${esc(orgDisplay(t))}${ic('arrow')}</a></p><div class="tournament-facts"><div>${ic('calendar')}<span>First match<b><time data-cd="${t.starts}" data-cd-label="matches start">${date(t.starts)}</time></b></span></div><div>${ic('clock')}<span>Registration<b>${registrationStart(t)>now()?`Opens ${date(registrationStart(t))} · closes ${date(t.deadline)}`:t.deadline>now()?`<time data-cd="${t.deadline}" data-cd-label="closes">${date(t.deadline)}</time>`:`Closed · ${date(t.deadline)}`}</b></span></div><div>${ic('trophy')}<span>Entry fee<b>Free · ₹0</b></span></div></div></div><aside class="tournament-capacity"><div class="capacity-date"><span>${esc(when.month)}</span><b>${esc(when.day)}</b><small>IST / 2026</small></div><div class="capacity-ring" style="--capacity:${pct}"><span><b>${pct}%</b><small>lobby filled</small></span></div><p>${usage.full?'The lobby is at full capacity.':`<b>${usage.left}</b> ${esc(usage.unit)} left to claim.`}</p>${mine&&t.status==='Draft'?`<a class="button" href="#host-controls">Publish tournament${ic('arrow')}</a>`:`<a class="button${open(t)&&!usage.full?'':' secondary'}" href="#registration">${open(t)&&!usage.full?'Secure your slot':'View event details'}${ic('arrow')}</a>`}</aside></div></section>`;
     const tools=kit.eventTools({t,u,saved:isSaved,hasScores:board.summary.scoredMatches>0});
     const draftNotice=mine&&t.status==='Draft'?`<p class="notice warn" role="status">${ic('alert')}<span><b>This tournament is still a draft</b> — players cannot see it on the Tournament page yet. Publish it in the control room below and it will appear at <b>registration start (${date(registrationStart(t)||t.deadline)})</b>, stay open until <b>registration end (${date(t.deadline)})</b>, and the first match is on match day (${date(t.starts)}). <a href="#host-controls">Publish tournament</a></span></p>`:'';
-    return show(draftNotice+tournamentHero+codeStrip+tools
+    // Share link + link-preview meta: short /t/<code> URL players can tap from
+    // WhatsApp/Telegram/X, with the tournament's own title, dates and banner
+    // image unfurled by chat apps when the link is pasted.
+    const shareCode=String(t.code||'').toUpperCase();
+    const sharePath=shareCode?`/t/${shareCode}`:`/tournaments/${t.id}`;
+    const shareUrl=`${baseUrl}${sharePath}`;
+    const shareMaps=tournamentMatchMaps(t),shareCount=Number(t.match_count);
+    const sharePlan=shareCount>=1?` · ${shareCount} match${shareCount===1?'':'es'}${shareMaps.length?` on ${shareMaps.join(', ')}`:''}`:'';
+    const shareReg=isRegistrationOpen(t,now())?`Registration open until ${date(t.deadline)}`:t.status==='Published'&&registrationStart(t)>now()?`Registration opens ${date(registrationStart(t))}`:t.status==='Draft'?'Tournament details on BlazeZoneX':`First match ${date(t.starts)}`;
+    const shareText=`${t.title} — Free Fire ${t.mode} tournament by ${orgDisplay(t)}${sharePlan} · ${shareReg} · First match ${date(t.starts)}. Join free on BlazeZoneX:`;
+    const sharePanel=`<section class="share-panel panel" aria-label="Share this tournament"><div class="share-panel-copy"><p class="eyebrow">${ic('share')}Share tournament</p><h3>Send this lobby to your squad</h3><p>One tap opens the full tournament — format, maps, schedule and registration. The short link is easy to paste in WhatsApp, Telegram or anywhere else.</p></div><div class="share-panel-actions"><p class="share-link-row"><span class="share-link-url">${esc(shareUrl)}</span><button type="button" class="btn-sm" data-copy="${esc(shareUrl)}" aria-label="Copy share link for ${esc(t.title)}">${ic('link')}<span>Copy link</span></button></p><div class="share-buttons"><a class="btn-sm" href="https://wa.me/?text=${encodeURIComponent(shareText+' '+shareUrl)}" target="_blank" rel="noopener noreferrer">${ic('message')}<span>WhatsApp</span></a><a class="btn-sm" href="https://t.me/share/url?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(shareText)}" target="_blank" rel="noopener noreferrer">${ic('send')}<span>Telegram</span></a><a class="btn-sm" href="https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(shareUrl)}" target="_blank" rel="noopener noreferrer"><span class="share-x" aria-hidden="true">X</span><span>Post to X</span></a>${kit.shareButton(sharePath,t.title,'Share')}</div></div></section>`;
+    const shareMeta={metaTitle:`${t.title} · BlazeZoneX`,metaDesc:`Free Fire ${t.mode} tournament by ${orgDisplay(t)}${sharePlan} · ${shareReg} · First match ${date(t.starts)}. Free entry — register on BlazeZoneX.`,metaImage:`/tournament-share.jpg?v=${version('tournament-share.jpg')}`,metaAlt:`${t.title} — Free Fire ${t.mode} tournament on BlazeZoneX`,metaType:'article',metaImageWidth:1280,metaImageHeight:720};
+    return show(draftNotice+tournamentHero+codeStrip+tools+sharePanel
      +`<nav class="detail-nav" aria-label="Tournament sections"><a href="#overview">Overview</a><a href="#participants">Participants</a><a href="#schedule">Match schedule</a><a href="#standings">Standings</a></nav>`
      +`<div class="detail-overview" id="overview"><article class="card event-brief"><div class="card-kicker"><span class="card-icon">${ic('grid')}</span><div><p class="eyebrow">Tournament brief</p><h2>Built for your next big play.</h2></div></div><p class="prose">${esc(t.description)}</p>${stats}<div class="lobby-meter"><div class="meter-meta"><span>Lobby capacity</span><b>${usage.used} / ${usage.capacity} ${esc(usage.unit)}</b></div><div class="meter"><div style="width:${pct}%"></div></div></div><p class="format-line">${ic(fmt.kind==='solo'?'user':'users')}<span>${esc(fmt.formatLabel)}</span></p><div class="host-by"><span class="card-meta">Official host</span><div class="host-by-line"><b>${esc(orgDisplay(t))}</b>${profile(t.organizer,t.handle)}</div></div>${creatorLinks(t)}${t.reason?`<p class="notice warn">${ic('alert')}<span>Cancellation reason: ${esc(t.reason)}</span></p>`:''}<div class="registration-box" id="registration"><p class="eyebrow">Player check-in</p>${joinBox}</div></article><aside class="card rules-card"><span class="rules-number" aria-hidden="true">RULES / 01</span><span class="card-icon">${ic('shield')}</span><p class="eyebrow">Fair play protocol</p><h2>Format &amp; arena rules</h2><p class="prose">${esc(t.rules)}</p><div class="rules-foot">${ic('check')}Host-reviewed · Audited results</div>${u&&t.status!=='Draft'?report('tournament:'+key):''}</aside></div>`
      +tv.participantsSection({t,usage,teams,rosterByTeam,members,slots})
      +tv.scheduleSection({t,matches,rooms,results,teamResults,mine,joined})
      +tv.leaderboardSection({t,board})
-     +(mine?tv.hostControls({t,fmt,usage,u,approved,canManage:approved||t.status!=='Draft',next,matches,rooms,teams,rosterByTeam,members,results,teamResults}):''));
+     +(mine?tv.hostControls({t,fmt,usage,u,approved,canManage:approved||t.status!=='Draft',next,matches,rooms,teams,rosterByTeam,members,results,teamResults}):''),shareMeta);
    }
    if(page==='dashboard'||page==='organizer'||page==='admin'){
     if(!u)return go('/login');

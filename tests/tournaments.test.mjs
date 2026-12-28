@@ -429,6 +429,17 @@ test('registration window gates visibility, planned match count and map selectio
   [['W M1','Bermuda'],['W M2','Kalahari'],['W M3','Purgatory']]);
  const page=await html(cup.path);
  assert.match(page,/3 planned matches/);assert.match(page,/Match maps: 1\) Bermuda · 2\) Kalahari · 3\) Purgatory/);
+ // Share link: short /t/<code> URL, polished link preview, one-tap share targets.
+ const cupCode=db.prepare('SELECT code FROM tournaments WHERE id=?').get(cup.tid).code;
+ assert.ok(page.includes(`https://blazezonex.vercel.app/t/${cupCode}`),'short share link is shown on the tournament page');
+ assert.match(page,/property="og:title" content="Scheduled Window Cup · BlazeZoneX"/,'preview title carries the tournament name');
+ assert.match(page,/property="og:description" content="[^"]*Registration open until/,'preview description carries the live registration window');
+ assert.match(page,/property="og:image" content="[^"]*tournament-share\.jpg/,'preview uses the tournament banner image');
+ assert.match(page,/property="og:image:width" content="1280"/);
+ assert.match(page,/share-panel/);assert.match(page,/wa\.me\/\?text=/);assert.match(page,/t\.me\/share\/url/);assert.match(page,/twitter\.com\/intent\/tweet/);assert.match(page,/data-copy="https:\/\/blazezonex\.vercel\.app\/t\//,'copy-link button targets the short URL');
+ const short=await status(`/t/${cupCode.toLowerCase()}`,302);
+ assert.equal(short.headers.get('location'),cup.path,'short link (any case) redirects to the canonical page');
+ await status('/t/000000',404);
  const hostPage=await html(cup.path,host.cookie);
  assert.match(hostPage,/All 3 planned matches are scheduled/);
  assert.ok(!/still a draft/.test(hostPage),'draft warning disappears once published');
@@ -448,6 +459,9 @@ test('registration window gates visibility, planned match count and map selectio
  await status(`${draft.path}/edit`,303,{title:'Editable Schedule Cup',description:'Official custom lobby',rules:'Play fair',mode:'Solo',reg_start:future(30),deadline:future(60),starts:future(90),match_count:1,match_map_1:'nexterra'},host2.cookie);
  const edited=db.prepare('SELECT match_count,map_name,match_maps FROM tournaments WHERE id=?').get(draft.tid);
  assert.deepEqual({...edited},{match_count:1,map_name:'Nexterra',match_maps:'["Nexterra"]'});
+ // A draft's short link must not leak it to players before publishing.
+ const draftCode=db.prepare('SELECT code FROM tournaments WHERE id=?').get(draft.tid).code;
+ await status(`/t/${draftCode}`,404);
 });
 
 function countNullPositions(db,mid){
