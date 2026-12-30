@@ -464,6 +464,62 @@ test('registration window gates visibility, planned match count and map selectio
  await status(`/t/${draftCode}`,404);
 });
 
+test('listing cards carry a working Join action for the viewer and lobby state',async t=>{
+ const app=await boot(t);const {db,status,html,directUser}=app;
+ const host=directUser('cardhost','organizer');db.prepare("UPDATE users SET org_name='Card Ops',org_status='approved' WHERE handle='cardhost'").run();
+ const player=directUser('cardplayer'),other=directUser('cardother'),mod=directUser('cardmod','moderator');
+ const search=async(title,cookie='')=>html(`/tournaments?q=${encodeURIComponent(title)}`,cookie);
+ const cup=await app.createCup(host.cookie,{title:'Dawn Rages Card Cup',mode:'Solo'});
+ await status(`${cup.path}/status`,303,{status:'Published'},host.cookie);
+
+ // Signed-out visitors get a Join button that signs them in and lands them
+ // back on the registration form; signed-in players book straight there.
+ let page=await search('Dawn Rages Card Cup');
+ assert.match(page,new RegExp(`href="/login\\?next=%2Ftournaments%2F${cup.tid}%23registration"[^>]*aria-label="Join Dawn Rages Card Cup`),'signed-out card Join goes through sign-in to the registration form');
+ assert.match(page,/>Join tournament</);
+ page=await search('Dawn Rages Card Cup',player.cookie);
+ assert.match(page,new RegExp(`href="/tournaments/${cup.tid}#registration"[^>]*aria-label="Join Dawn Rages Card Cup`),'signed-in card Join links to the registration form');
+
+ // The host manages their own event from the card instead of joining it, and
+ // staff accounts without player access are offered details, not a Join.
+ page=await search('Dawn Rages Card Cup',host.cookie);
+ assert.match(page,/Manage tournament/);assert.ok(!page.includes('>Join tournament<'),'host card has no Join');
+ page=await search('Dawn Rages Card Cup',mod.cookie);
+ assert.match(page,/View details/);assert.ok(!page.includes('>Join tournament<'),'staff card has no Join');
+
+ // Once entered, the player's card says so and opens their entry.
+ await status(`${cup.path}/join`,303,{},player.cookie);
+ page=await search('Dawn Rages Card Cup',player.cookie);
+ assert.match(page,/You're in/);assert.match(page,/Open tournament/);assert.ok(!page.includes('>Join tournament<'),'entered card has no Join');
+
+ // A full lobby offers details instead of a Join that cannot succeed.
+ const fullHost=directUser('fullcardhost','organizer');db.prepare("UPDATE users SET org_name='Full Card Ops',org_status='approved' WHERE handle='fullcardhost'").run();
+ const full=await app.createCup(fullHost.cookie,{title:'Full Card Cup',mode:'Solo'});
+ await status(`${full.path}/status`,303,{status:'Published'},fullHost.cookie);
+ db.prepare('UPDATE tournaments SET capacity=2 WHERE id=?').run(full.tid);
+ await status(`${full.path}/join`,303,{},other.cookie);
+ await status(`${full.path}/join`,303,{},player.cookie);
+ page=await search('Full Card Cup');
+ assert.match(page,/View details/);assert.ok(!page.includes('>Join tournament<'),'full card cannot be joined');
+
+ // Registration-closed and completed cards never offer Join.
+ const doneHost=directUser('donecardhost','organizer');db.prepare("UPDATE users SET org_name='Done Card Ops',org_status='approved' WHERE handle='donecardhost'").run();
+ const done=await app.createCup(doneHost.cookie,{title:'Done Card Cup',mode:'Solo'});
+ await status(`${done.path}/status`,303,{status:'Published'},doneHost.cookie);
+ await status(`${done.path}/status`,303,{status:'Registration Closed'},doneHost.cookie);
+ page=await search('Done Card Cup');
+ assert.match(page,/View details/);assert.ok(!page.includes('>Join tournament<'),'closed card cannot be joined');
+ db.prepare('UPDATE tournaments SET starts=?,deadline=? WHERE id=?').run(Date.now()-10000,Date.now()-20000,done.tid);
+ await status(`${done.path}/status`,303,{status:'Ongoing'},doneHost.cookie);
+ await status(`${done.path}/status`,303,{status:'Completed'},doneHost.cookie);
+ page=await search('Done Card Cup');
+ assert.match(page,/View results/);assert.ok(!page.includes('>Join tournament<'),'completed card cannot be joined');
+ assert.ok(!page.includes(`href="/tournaments/${done.tid}#registration"`),'completed card does not link to registration');
+
+ // The home showcase carries the same booking action.
+ assert.match(await html('/'),/>Join tournament</,'home featured card offers Join');
+});
+
 function countNullPositions(db,mid){
  return Number(db.prepare('SELECT count(*) n FROM results WHERE mid=? AND position IS NULL').get(mid).n)||0;
 }

@@ -273,6 +273,10 @@ time.cd.soon{color:var(--ember)!important}
 .card-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line);color:#9ca6be;font-size:11px}
 .slots{display:inline-flex;align-items:center;gap:6px;color:var(--mode,var(--volt));font-weight:650}
 .slots .ic{width:14px;height:14px}
+/* Tournament listing cards: booking action sits above the card foot, so the
+   lobby meter (margin-top:auto) pins meter + button + foot to the card bottom. */
+.tournament-card .card-join{margin-top:14px}
+.tournament-card .card-join .card-join-btn{flex:1 1 auto;min-height:38px}
 
 /* Home featured arena */
 .arena-showcase{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(310px,.8fr);gap:18px}
