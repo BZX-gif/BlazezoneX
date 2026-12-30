@@ -107,3 +107,19 @@ center 3:4 profile-grid crop safe zone.
 | `reel-cover-victor-4k.jpg` | 2160×3840, 0.7 MB | Upload-ready JPG |
 
 Builder: `build_reel_cover.py` (`test` = 4K preview, no arg = 8K + 4K exports).
+
+## Hinglish edition (Ultra 4K Reel)
+
+Same Ultra portrait film with a **Hinglish** voice-over and Hinglish
+(Roman-script) captions — natural Roman Hindi + English gaming/UI terms,
+not pure Hindi/Devanagari. Picture and headline/UI system unchanged;
+voice-fix v2 audio chain applied (51 utterances levelled, presence +3.1 dB,
+−14.13 LUFS / −1.34 dBTP measured, AAC 256 kbps, video copied).
+
+| File | Size | Use |
+|---|---|---|
+| `../blazezonex-tutorial-reel-ultra-4k-hinglish.mp4` | 2160×3840, 1:48, 98.9 MB | **Hinglish Reel upload** |
+| `hinglish/poster-reel-hinglish.png` | 2160×3840 | Hinglish cover frame |
+| `hinglish/contact-sheet-reel-hinglish.png` | — | 9-scene proof sheet |
+| `hinglish/audio/seg01–09.wav` | 24 kHz mono | Hinglish narration (voice-01) |
+| `build_reel_hinglish.py` / `fix_hinglish_audio.py` | — | Builders (see `hinglish/TRANSCRIPT.md`) |
