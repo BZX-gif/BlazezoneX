@@ -91,3 +91,35 @@ The reel picture was kept bit-identical (video stream copied); only the audio wa
   steadier bed, less pumping in the TTS pauses.
 - Re-mastered two-pass loudnorm: **−14.17 LUFS / −1.39 dBTP** (measured on final file),
   AAC raised to 256 kbps. File: 101,498,001 bytes; video stream unchanged (7048 kb/s).
+
+## Reel cover v2 — Victor (portrait, like the YT thumbnail)
+
+Designed Reel cover matching the Victor YouTube thumbnail concept, portrait 9:16:
+website arena hero art (defocused/darkened backdrop) with Victor Kane standing
+front-center, crystal shards/embers/light streaks, "100% FREE" burst badge and
+stacked JOIN YOUR FIRST TOURNAMENT type. Key content sits inside Instagram's
+center 3:4 profile-grid crop safe zone.
+
+| File | Size | Use |
+|---|---|---|
+| `reel-cover-victor-8k.png` | 4320×7680, 10.2 MB | Portrait 8K master |
+| `reel-cover-victor-4k.png` | 2160×3840, 4.3 MB | 4K PNG |
+| `reel-cover-victor-4k.jpg` | 2160×3840, 0.7 MB | Upload-ready JPG |
+
+Builder: `build_reel_cover.py` (`test` = 4K preview, no arg = 8K + 4K exports).
+
+## Hinglish edition (Ultra 4K Reel)
+
+Same Ultra portrait film with a **Hinglish** voice-over and Hinglish
+(Roman-script) captions — natural Roman Hindi + English gaming/UI terms,
+not pure Hindi/Devanagari. Picture and headline/UI system unchanged;
+voice-fix v2 audio chain applied (51 utterances levelled, presence +3.1 dB,
+−14.13 LUFS / −1.34 dBTP measured, AAC 256 kbps, video copied).
+
+| File | Size | Use |
+|---|---|---|
+| `../blazezonex-tutorial-reel-ultra-4k-hinglish.mp4` | 2160×3840, 1:48, 98.9 MB | **Hinglish Reel upload** |
+| `hinglish/poster-reel-hinglish.png` | 2160×3840 | Hinglish cover frame |
+| `hinglish/contact-sheet-reel-hinglish.png` | — | 9-scene proof sheet |
+| `hinglish/audio/seg01–09.wav` | 24 kHz mono | Hinglish narration (voice-01) |
+| `build_reel_hinglish.py` / `fix_hinglish_audio.py` | — | Builders (see `hinglish/TRANSCRIPT.md`) |
