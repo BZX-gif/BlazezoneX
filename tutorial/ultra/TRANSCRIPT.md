@@ -59,3 +59,16 @@ python3 tutorial/ultra/build_ultra.py         # full 4K film (~10 min on 2 cores
 Requires Pillow, NumPy, `imageio-ffmpeg`, the fonts in `fonts/`, and ffmpeg's libx264 + loudnorm filters (all bundled with the imageio-ffmpeg binary).
 
 Note on versions: the master render was encoded CRF 16 capped at 7.5 Mbps (107.6 MB), which exceeds GitHub's 100 MB per-file limit — and the sandbox cannot reach GitHub's release-upload host. The committed film is therefore a share copy re-capped at 6.4 Mbps (92.2 MB, video re-encoded, **audio copied bit-for-bit** so the −14.1 LUFS mix is unchanged). At 4K on this low-motion content the difference is not visible; verify with the crop QA in `build_ultra.py test` renders. Re-cap value lives in the encode command in `build_ultra.py` (`-maxrate`).
+
+## Voice fix v2 applied to landscape Ultra (audio-only)
+
+Same audio rebuild first applied to the reel (`../reel/fix_reel_audio.py`, accepts
+src/out path arguments), now also on this landscape film. Video stream copied
+unchanged from the 92.2 MB share copy (3840×2160, 6442 kb/s); only audio replaced:
+
+- Phrase-level levelling: all 51 spoken phrases RMS-matched (spread 6.5 dB → 0.0 dB)
+- Presence EQ (+3.2 dB @ 2.8 kHz, +2.2 dB @ 6.2 kHz, shelf @ 9.5 kHz; 3–8 kHz energy +2.0 dB)
+- Gentle compression + limiter; removed v1 tanh soft-clip saturation
+- Music bed −6 dB with shallower/slower ducking (floor 0.40 vs 0.22)
+- Two-pass loudnorm measured on final file: **−14.17 LUFS / −1.39 dBTP**, AAC ≈256 kbps
+- New file size: 93,089,827 bytes (still under GitHub's 100 MiB limit)
