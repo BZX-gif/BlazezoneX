@@ -1,0 +1,58 @@
+# BlazeZoneX Tutorial — Instagram Reel (Ultra 4K Portrait) + Thumbnail
+
+## Reel video
+
+File: `../blazezonex-tutorial-reel-ultra-4k.mp4`
+- **2160×3840 (9:16) @ 30 fps**, 1:51, H.264 High (CRF 16, capped 7.0 Mbps, ~7.05 Mbps actual), 100.6 MB
+- AAC 48 kHz stereo, mastered to **−14.09 LUFS / −0.98 dBTP** (same mix as the landscape Ultra film)
+
+Same content, narration and music as the landscape Ultra cut, re-staged for portrait:
+centered headline stack on top, large floating iPhone below, per-scene colour glow,
+floor reflection, tap pulses on the exact controls, sentence-timed captions,
+focus-pull headlines, light sweep, subtle film grain, end card with site URL.
+
+Chapters: 0:00 welcome · 0:13 Step 1 Sign up · 0:30 Step 2 Log in · 0:40 Step 3 Find your lobby ·
+0:54 Tap Join tournament · 1:05 Pick your slot · 1:17 Team up, or random · 1:29 You're registered · 1:44 end card.
+
+### Instagram upload notes
+- Upload the 2160×3840 master as-is: Instagram transcodes to 1080×1920, and starting
+  from the 4K master gives its encoder the best possible source (sharper result than
+  uploading a 1080p file).
+- Duration 1:51 is within Reel limits.
+- Cover frame: `poster-reel.png` (2160×3840 frame at 3 s) or pick any frame in-app.
+
+## Thumbnail (website-matching, ultra)
+
+| File | Size | Use |
+|---|---|---|
+| `thumbnail-ultra-8k.png` | 7680×4320 | 8K master (design render) |
+| `thumbnail-4k.png` | 3840×2160 | Supersampled 4K export — YouTube/general thumbnail |
+| `poster-reel.png` | 2160×3840 | Reel cover frame |
+
+Design matches the website system: deep-navy studio backdrop, volt `#C6FF4A` + cyan accents,
+Inter/Manrope type, BlazeZoneX header lockup, the site's own CTA pills
+("Enter the arena →" / "Explore tournaments"), feature chips (Free entry · 48-player lobby ·
+Room ID on match day), and the Tournament Arena phone screen with a tap ring on the
+Join tournament button.
+
+Note on "24K": there is no 24K display/upload standard — platforms cap at 4K (YouTube) or
+1080p (Instagram). The thumbnail is therefore designed at **8K (7680×4320)** and exported
+at 4K supersampled, which is the maximum useful resolution and stays razor-sharp at any
+display size.
+
+## Sources & regeneration
+
+| File | What it is |
+|---|---|
+| `build_reel.py` | Portrait renderer + thumbnail builder (imports screens/audio/fonts from `../ultra/`) |
+| `contact-sheet-reel.png` | 9-scene portrait proof sheet |
+| `poster-reel.png` | Reel cover frame (2160×3840) |
+
+```bash
+python3 tutorial/reel/build_reel.py test    # portrait proof sheet + crop QA
+python3 tutorial/reel/build_reel.py thumb   # 8K thumbnail + 4K export
+python3 tutorial/reel/build_reel.py         # full reel render (~10 min on 2 cores)
+```
+
+Requires Pillow, NumPy, `imageio-ffmpeg`, plus the Ultra sources in `../ultra/`
+(audio WAVs, fonts, `build_ultra.py` — the reel reuses its screen builders and audio mix).
