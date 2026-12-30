@@ -56,3 +56,22 @@ python3 tutorial/reel/build_reel.py         # full reel render (~10 min on 2 cor
 
 Requires Pillow, NumPy, `imageio-ffmpeg`, plus the Ultra sources in `../ultra/`
 (audio WAVs, fonts, `build_ultra.py` — the reel reuses its screen builders and audio mix).
+
+## YouTube thumbnail v2 — Victor (website-style, ultra 8K)
+
+A different concept from the v1 phone thumbnail and from the video's first frame:
+built from the website's own assets — `art/arena-hero-source.png` backdrop with
+**Victor Kane, the Arena Enforcer** (`public/host-victor.png` character, AI-enhanced
+to `victor-hd.png` for large-scale use) standing front-right with volt/cyan rim
+light, crystal shards, embers and light streaks, "100% FREE" burst badge, and
+huge left-side type ("JOIN YOUR FIRST TOURNAMENT.").
+
+| File | Size | Use |
+|---|---|---|
+| `yt-thumbnail-victor-8k.png` | 7680×4320, 14.8 MB | 8K master |
+| `yt-thumbnail-victor-4k.png` | 3840×2160, 6.1 MB | 4K PNG |
+| `yt-thumbnail-victor-4k.jpg` | 3840×2160, 0.98 MB | **YouTube upload (under the 2 MB limit)** |
+| `victor-hd.png` | 576×1843 | Enhanced Victor cutout source |
+| `build_yt_thumb.py` | — | `test` = 4K preview, no arg = 8K+4K exports |
+
+Regenerate: `python3 tutorial/reel/build_yt_thumb.py` (needs Pillow/NumPy + `../ultra/fonts`).
