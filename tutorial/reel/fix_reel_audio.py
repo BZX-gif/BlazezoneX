@@ -16,8 +16,8 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 WORK = os.path.join(BASE, "voicefix-work")
 os.makedirs(WORK, exist_ok=True)
 SR = B.SR
-SRC_REEL = os.path.join(os.path.dirname(BASE), "blazezonex-tutorial-reel-ultra-4k.mp4")
-TMP_OUT = os.path.join(BASE, "voicefix-tmp.mp4")
+SRC_REEL = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(BASE), "blazezonex-tutorial-reel-ultra-4k.mp4")
+TMP_OUT = sys.argv[2] if len(sys.argv) > 2 else os.path.join(BASE, "voicefix-tmp.mp4")
 
 def frame_rms(x, win=480):
     n = len(x) // win
