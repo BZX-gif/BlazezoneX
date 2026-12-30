@@ -91,3 +91,19 @@ The reel picture was kept bit-identical (video stream copied); only the audio wa
   steadier bed, less pumping in the TTS pauses.
 - Re-mastered two-pass loudnorm: **−14.17 LUFS / −1.39 dBTP** (measured on final file),
   AAC raised to 256 kbps. File: 101,498,001 bytes; video stream unchanged (7048 kb/s).
+
+## Reel cover v2 — Victor (portrait, like the YT thumbnail)
+
+Designed Reel cover matching the Victor YouTube thumbnail concept, portrait 9:16:
+website arena hero art (defocused/darkened backdrop) with Victor Kane standing
+front-center, crystal shards/embers/light streaks, "100% FREE" burst badge and
+stacked JOIN YOUR FIRST TOURNAMENT type. Key content sits inside Instagram's
+center 3:4 profile-grid crop safe zone.
+
+| File | Size | Use |
+|---|---|---|
+| `reel-cover-victor-8k.png` | 4320×7680, 10.2 MB | Portrait 8K master |
+| `reel-cover-victor-4k.png` | 2160×3840, 4.3 MB | 4K PNG |
+| `reel-cover-victor-4k.jpg` | 2160×3840, 0.7 MB | Upload-ready JPG |
+
+Builder: `build_reel_cover.py` (`test` = 4K preview, no arg = 8K + 4K exports).
