@@ -75,3 +75,19 @@ huge left-side type ("JOIN YOUR FIRST TOURNAMENT.").
 | `build_yt_thumb.py` | — | `test` = 4K preview, no arg = 8K+4K exports |
 
 Regenerate: `python3 tutorial/reel/build_yt_thumb.py` (needs Pillow/NumPy + `../ultra/fonts`).
+
+## Reel voice fix v2 (audio-only)
+
+The reel picture was kept bit-identical (video stream copied); only the audio was rebuilt
+(`fix_reel_audio.py`) after feedback that the voice sounded faded/low-quality:
+
+- **Phrase-level levelling** — all 51 spoken phrases RMS-matched to a common median
+  (spread 6.5 dB → 0.0 dB on the voice track), removing the per-phrase level swings
+  that read as "fading" between sentences.
+- **Presence/clearity EQ** — highpass 70 Hz, +3.2 dB @ 2.8 kHz, +2.2 dB @ 6.2 kHz,
+  +1.5 dB shelf @ 9.5 kHz (3–8 kHz energy +2.0 dB measured).
+- **Gentle compression** (2.8:1) + limiter; removed the v1 tanh soft-clip saturation.
+- **Music bed lowered 6 dB** with shallower, slower ducking (floor 0.40 vs 0.22) —
+  steadier bed, less pumping in the TTS pauses.
+- Re-mastered two-pass loudnorm: **−14.17 LUFS / −1.39 dBTP** (measured on final file),
+  AAC raised to 256 kbps. File: 101,498,001 bytes; video stream unchanged (7048 kb/s).
