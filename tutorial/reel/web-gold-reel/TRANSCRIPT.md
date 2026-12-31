@@ -3,11 +3,14 @@
 Vertical **9:16 Reel-format** version of the long gold web reel
 (`../web-gold/`), upgraded (vertical only — landscape untouched) with a
 billion-dollar transition redesign and a **real photo eclipse** end
-card. Same Monody build→drop beat sync as the landscape cut.
+card. **Colour theme: website volt (198,255,74) + cyan (64,214,255)** —
+vortex bands, rings, pills, glows, embers and the eclipse corona (tinted
+icy cyan-white from the golden photo) all remapped to brand. The
+landscape cut stays golden; this theme change is vertical-only. Same Monody build→drop beat sync as the landscape cut.
 
 File: `../../blazezonex-web-gold-reel-ultra-4k.mp4`
 - **2160×3840 (9:16) @ 30 fps**, 1:07.00, H.264 High (CRF 16, capped
-  8.5 Mbps), 74,227,896 bytes
+  8.5 Mbps), 74,183,032 bytes
 - AAC 48 kHz stereo, measured **−11.08 LUFS / −2.63 dBTP / LRA 4.90** on
   the final file (identical Monody master as the landscape cut:
   song 0:41.95–1:48.95, two-pass loudnorm −11 LUFS / −1.2 dBTP)
@@ -16,7 +19,7 @@ File: `../../blazezonex-web-gold-reel-ultra-4k.mp4`
 
 - **Real eclipse end card** — the drawn gold arc is retired. A
   photo-realistic total-eclipse asset (`eclipse-photo.jpg`, black disc +
-  golden corona, center-cropped and radially feathered) rises through
+  corona channel-tinted icy cyan-white and radially feathered) rises through
   the lower frame with a slow corona "breathing" pulse, under the ad
   slate: **"Build with BlazeZoneX." + `blazezonex.vercel.app` pill +
   "YOUR GAME. YOUR GLORY."**
@@ -48,7 +51,7 @@ strongest downbeats, laptop texts popping on beats at 0:53.95 / 0:54.52.
 
 | Time | Beat |
 |------|------|
-| 0:00–0:06.2 | Dive into the golden accretion disk; core blooms white-hot with flare streak at the end (song 0:42 quiet build) |
+| 0:00–0:06.2 | Dive into the volt/cyan accretion disk; core blooms icy-white with volt flare streak at the end (song 0:42 quiet build) |
 | 0:06.2–0:08 | **BlazeZoneX** wordmark ignites out of the lingering core glow (gold X) |
 | 0:08–0:12 | Prompt types itself: **"Give it its own arena."** (+ "Website · Custom" pill), then implodes into the vortex mouth on the drop |
 | 0:12 | **DROP** — shockwave burst orb + energy pulse; tunnel launches, 6 card-flight waves burst from the vortex |

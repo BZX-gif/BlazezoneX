@@ -49,7 +49,7 @@ OUT = os.path.join(os.path.dirname(BASE), "blazezonex-web-gold-reel-ultra-4k.mp4
 FF = B.FF
 SR = B.SR
 INK, VOLT = B.INK, B.VOLT
-GOLD = (255, 176, 66); AMBER = (255, 140, 32); HOT = (255, 228, 168); DEEP = (255, 105, 18)
+GOLD = (198, 255, 74); AMBER = (64, 214, 255); HOT = (208, 253, 255); DEEP = (14, 148, 214)  # brand volt/cyan theme
 CX, CY = RW // 2, RH // 2
 REF_CANDIDATES = [
     os.path.join(BASE, "SaveInta.com_AQPoOm960iKVqMJFS4SpZxBGBLhBxZA9TQ2ZFUDCy-JbEd8GxnWBri9G0tqvVpiqQfXzNRGaIN0ZEWke6ThHggo-fV5aEJ5yk7zmouc.mp4"),
@@ -266,7 +266,7 @@ def glow_sprite():
     r = np.sqrt((xx - S/2 + .5)**2 + (yy - S/2 + .5)**2) / (S/2)
     a = np.clip(1 - r, 0, 1) ** 2.2
     arr = np.zeros((S, S, 4), np.uint8)
-    arr[..., 0] = 255; arr[..., 1] = 242; arr[..., 2] = 208
+    arr[..., 0] = 218; arr[..., 1] = 253; arr[..., 2] = 255
     arr[..., 3] = (a * 255).astype(np.uint8)
     _GLOW = Image.fromarray(arr, "RGBA")
     return _GLOW
@@ -275,6 +275,9 @@ def make_eclipse():
     src = Image.open(os.path.join(BASE, "web-gold-reel", "eclipse-photo.jpg")).convert("RGB")
     w, h = src.size; sq = min(w, h)
     src = src.crop(((w - sq)//2, (h - sq)//2, (w + sq)//2, (h + sq)//2)).resize((1760, 1760), Image.LANCZOS)
+    _arr = np.asarray(src).astype(np.float32)
+    _arr[..., 0] *= 0.52; _arr[..., 1] *= 0.97; _arr[..., 2] *= 1.16  # golden corona -> icy brand cyan-white
+    src = Image.fromarray(np.clip(_arr, 0, 255).astype(np.uint8))
     yy, xx = np.mgrid[0:256, 0:256]
     r = np.sqrt((xx - 127.5)**2 + (yy - 127.5)**2) / 127.5
     m = np.clip(1.18 - r, 0, 1) ** 1.5
@@ -305,7 +308,7 @@ def scene_dive(t):
     od = ImageDraw.Draw(ov)
     draw_vortex(od, t, CX + 40 * math.sin(t * 0.8), CY - 20, R, 1.0, 1.0 + u * 1.6)
     for sx, sy, sr, sa in STARS:
-        od.ellipse([sx - sr, sy - sr, sx + sr, sy + sr], fill=(255, 240, 210, sa))
+        od.ellipse([sx - sr, sy - sr, sx + sr, sy + sr], fill=(215, 245, 255, sa))
     draw_embers(od, t, 0.7)
     frame.paste(ov, (0, 0), ov)
     bloom = ramp(t, 5.5, 6.2)
@@ -314,7 +317,7 @@ def scene_dive(t):
         gl.putalpha(gl.split()[3].point(lambda v: int(v * bloom)))
         frame.paste(gl, (CX - 750, CY - 750), gl); del gl
         ov2 = Image.new("RGBA", (RW, RH), (0, 0, 0, 0)); d2 = ImageDraw.Draw(ov2)
-        d2.rectangle([0, CY - 3, RW, CY + 3], fill=(255, 224, 170, int(150 * bloom)))
+        d2.rectangle([0, CY - 3, RW, CY + 3], fill=(205, 255, 170, int(150 * bloom)))
         ov2b = ov2.filter(ImageFilter.GaussianBlur(10))
         frame.paste(ov2b, (0, 0), ov2b); del ov2, ov2b
     return frame.filter(ImageFilter.GaussianBlur(1.0))
@@ -420,7 +423,7 @@ def scene_tunnel(t):
         frame.paste(gl, (CX - orb_r, 1920 - orb_r), gl); del gl
         ov = Image.new("RGBA", (RW, RH), (0, 0, 0, 0)); od = ImageDraw.Draw(ov)
         rr = lerp(240, 1400, ease_out(swp))
-        od.ellipse([CX - rr, 1920 - rr * 0.46, CX + rr, 1920 + rr * 0.46], outline=(255, 214, 140, int(150 * (1 - swp))), width=64)
+        od.ellipse([CX - rr, 1920 - rr * 0.46, CX + rr, 1920 + rr * 0.46], outline=(198, 255, 74, int(150 * (1 - swp))), width=64)
         ovb = ov.filter(ImageFilter.GaussianBlur(22))
         frame.paste(ovb, (0, 0), ovb); del ov, ovb
     items = []
