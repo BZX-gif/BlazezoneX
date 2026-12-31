@@ -11,7 +11,7 @@ same moving light (no hard cuts, no glitch, no shake) — butter-smooth
 agency motion. Real BlazeZoneX page cards (build_web_reel.get_cards),
 real site artworks (art/), host cutouts (public/host-*.png).
 
-2160x3840 @30, exactly 50.0s. Monody segment 41.95->91.95 (drop at reel
+2160x3840 @30, exactly 50.0s. GATA segment 3.50->53.50 (drop at reel
 12.0, major morphs land on/near beats), loudnorm -11 LUFS as house spec.
 
   python3 build_ad_glory_trail.py test   # proof sheet
@@ -32,7 +32,7 @@ WORK = os.path.join(BASE, "glory-trail", "work")
 os.makedirs(WORK, exist_ok=True)
 RW, RH, FPS = 2160, 3840, 30
 TOTAL = 50.0
-SEG_START = 41.95
+SEG_START = 3.50  # GATA: quiet intro, drop hits song 15.5s = reel 12.0s
 OUT = os.path.join(os.path.dirname(BASE), "blazezonex-into-the-arena-ad-50s-4k.mp4")
 FF = B.FF
 SR = B.SR
@@ -40,7 +40,7 @@ CX, CY = RW // 2, RH // 2
 
 GOLD = (255, 176, 66); GOLD_HI = (255, 228, 168); AMBER = (255, 140, 32)
 INK = B.INK; MUTED = B.MUTED; DIM = B.DIM; VOLT = B.VOLT; CYAN = B.CYAN
-MONODY = os.path.join(BASE, "TheFatRat - Monody (feat. Laura Brehm).mp3")
+SONG_FILE = os.path.join(os.path.dirname(BASE), "GATA ONLY (SLOWED) - vibe hunter.mp3")  # user-uploaded song, brought in from main
 
 
 def clamp01(x): return max(0.0, min(1.0, x))
@@ -632,12 +632,12 @@ def render(t):
 
 # --------------------------------------------------------------------- audio
 def build_audio():
-    if not os.path.exists(MONODY):
-        print("Monody song file not found:", MONODY); sys.exit(1)
-    raw = os.path.join(WORK, "monody_raw.wav")
+    if not os.path.exists(SONG_FILE):
+        print("GATA song file not found:", SONG_FILE); sys.exit(1)
+    raw = os.path.join(WORK, "gata_raw.wav")
     af_pre = f"afade=t=in:st=0:d=0.25,afade=t=out:st={TOTAL - 3.0}:d=3.0"
     r = subprocess.run([FF, "-y", "-v", "error", "-ss", str(SEG_START), "-t", str(TOTAL),
-                        "-i", MONODY, "-vn", "-af", af_pre, "-ac", "2", "-ar", str(SR), raw],
+                        "-i", SONG_FILE, "-vn", "-af", af_pre, "-ac", "2", "-ar", str(SR), raw],
                        capture_output=True, text=True)
     if r.returncode != 0: print(r.stderr[-2000:]); sys.exit(1)
     r1 = subprocess.run([FF, "-hide_banner", "-i", raw,
@@ -647,7 +647,7 @@ def build_audio():
     mastered = os.path.join(WORK, "mastered.wav")
     if m:
         mi, mtp, mlra, mth, moff = m.groups()
-        print(f"monody seg loudnorm pass1: I={mi} TP={mtp} LRA={mlra}")
+        print(f"gata seg loudnorm pass1: I={mi} TP={mtp} LRA={mlra}")
         af2 = (f"loudnorm=I=-11:TP=-1.2:LRA=11:measured_I={mi}:measured_TP={mtp}:"
                f"measured_LRA={mlra}:measured_thresh={mth}:offset={moff}:linear=true")
     else:
