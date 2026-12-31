@@ -257,6 +257,31 @@ def make_laptop():
     d.rounded_rectangle([sx + sw / 2 - 340, sy + sh + 140, sx + sw / 2 + 340, sy + sh + 164], 12, fill=(50, 58, 82, 255))
     return img
 
+_GLOW = None
+def glow_sprite():
+    global _GLOW
+    if _GLOW is not None: return _GLOW
+    S = 512
+    yy, xx = np.mgrid[0:S, 0:S]
+    r = np.sqrt((xx - S/2 + .5)**2 + (yy - S/2 + .5)**2) / (S/2)
+    a = np.clip(1 - r, 0, 1) ** 2.2
+    arr = np.zeros((S, S, 4), np.uint8)
+    arr[..., 0] = 255; arr[..., 1] = 242; arr[..., 2] = 208
+    arr[..., 3] = (a * 255).astype(np.uint8)
+    _GLOW = Image.fromarray(arr, "RGBA")
+    return _GLOW
+
+def make_eclipse():
+    src = Image.open(os.path.join(BASE, "web-gold-reel", "eclipse-photo.jpg")).convert("RGB")
+    w, h = src.size; sq = min(w, h)
+    src = src.crop(((w - sq)//2, (h - sq)//2, (w + sq)//2, (h + sq)//2)).resize((1760, 1760), Image.LANCZOS)
+    yy, xx = np.mgrid[0:256, 0:256]
+    r = np.sqrt((xx - 127.5)**2 + (yy - 127.5)**2) / 127.5
+    m = np.clip(1.18 - r, 0, 1) ** 1.5
+    mask = Image.fromarray((m * 255).astype(np.uint8), "L").resize((1760, 1760), Image.BILINEAR)
+    out = src.convert("RGBA"); out.putalpha(mask)
+    return out
+
 SPR = {}
 def sprites():
     if SPR: return SPR
@@ -265,6 +290,7 @@ def sprites():
     SPR["laptop"] = make_laptop()
     SPR["pulls"] = side_text_sprite("Pulls you")
     SPR["rightin"] = side_text_sprite("right in.")
+    SPR["eclipse"] = make_eclipse()
     # mini cards for gallery mosaic
     cards = W.get_cards()
     SPR["minis"] = {k: v.resize((620, 389), Image.LANCZOS) for k, v in cards.items()}
@@ -282,6 +308,15 @@ def scene_dive(t):
         od.ellipse([sx - sr, sy - sr, sx + sr, sy + sr], fill=(255, 240, 210, sa))
     draw_embers(od, t, 0.7)
     frame.paste(ov, (0, 0), ov)
+    bloom = ramp(t, 5.5, 6.2)
+    if bloom > 0.01:
+        gl = glow_sprite().resize((1500, 1500), Image.BILINEAR)
+        gl.putalpha(gl.split()[3].point(lambda v: int(v * bloom)))
+        frame.paste(gl, (CX - 750, CY - 750), gl); del gl
+        ov2 = Image.new("RGBA", (RW, RH), (0, 0, 0, 0)); d2 = ImageDraw.Draw(ov2)
+        d2.rectangle([0, CY - 3, RW, CY + 3], fill=(255, 224, 170, int(150 * bloom)))
+        ov2b = ov2.filter(ImageFilter.GaussianBlur(10))
+        frame.paste(ov2b, (0, 0), ov2b); del ov2, ov2b
     return frame.filter(ImageFilter.GaussianBlur(1.0))
 
 def scene_logo(t):
@@ -289,6 +324,11 @@ def scene_logo(t):
     ov = Image.new("RGBA", (RW, RH), (0, 0, 0, 0))
     draw_embers(ImageDraw.Draw(ov), t, 0.5)
     frame.paste(ov, (0, 0), ov); del ov
+    gw = ramp(t, 6.2, 6.95)
+    if gw < 0.99:
+        gl = glow_sprite().resize((1700, 900), Image.BILINEAR)
+        gl.putalpha(gl.split()[3].point(lambda v: int(v * (1 - gw) * 0.85)))
+        frame.paste(gl, (CX - 850, CY - 450), gl); del gl
     wm = sprites()["word"]
     p = ramp(t, 6.55, 7.25)
     fl = 0.82 + 0.18 * math.sin(t * 29.0) * math.exp(-max(0.0, t - 6.2) * 2.6)
@@ -317,7 +357,7 @@ def scene_prompt(t):
     frame.paste(ov, (0, 0), ov); del ov
     ein = ramp(t, 8.0, 8.5)
     eout = ramp(t, 11.3, 11.85)
-    sc = (0.84 + 0.16 * ease_out(ein)) * (1 - 0.30 * eout)
+    sc = (0.84 + 0.16 * ease_out(ein)) * (1 - 0.82 * eout)
     al = min(ein, 1 - eout)
     if sc > 0.05 and al > 0.01:
         bw, bh = int(1880 * sc), int(350 * sc)
@@ -344,7 +384,7 @@ def scene_prompt(t):
         _tri = int(9 * sc); _tx = px1 + pw - int(34 * sc)
         d.polygon([(_tx, py1 + int(23 * sc)), (_tx + 2 * _tri, py1 + int(23 * sc)), (_tx + _tri, py1 + int(36 * sc))],
                   fill=(230, 230, 238, int(242 * al)))
-    if t > 11.6: fade_black(frame, ramp(t, 11.6, 12.0) * 0.9)
+    if t > 11.6: fade_black(frame, ramp(t, 11.6, 12.0) * 0.55)
     return frame.convert("RGB")
 
 FLIGHT_KEYS = ["tournaments", "rankings", "squads", "community", "hosts"]
@@ -372,6 +412,17 @@ def scene_tunnel(t):
         if a > 5:
             od.ellipse([CX - r, 1920 - r * 0.46, CX + r, 1920 + r * 0.46], outline=GOLD + (a,), width=4)
     frame.paste(ov, (0, 0), ov); del ov
+    swp = clamp01((t - 12.0) / 0.55)
+    if swp < 1:
+        orb_r = int(lerp(420, 1250, ease_out(swp)))
+        gl = glow_sprite().resize((orb_r * 2, orb_r * 2), Image.BILINEAR)
+        gl.putalpha(gl.split()[3].point(lambda v: int(v * (1 - swp) ** 1.4)))
+        frame.paste(gl, (CX - orb_r, 1920 - orb_r), gl); del gl
+        ov = Image.new("RGBA", (RW, RH), (0, 0, 0, 0)); od = ImageDraw.Draw(ov)
+        rr = lerp(240, 1400, ease_out(swp))
+        od.ellipse([CX - rr, 1920 - rr * 0.46, CX + rr, 1920 + rr * 0.46], outline=(255, 214, 140, int(150 * (1 - swp))), width=64)
+        ovb = ov.filter(ImageFilter.GaussianBlur(22))
+        frame.paste(ovb, (0, 0), ovb); del ov, ovb
     items = []
     for key, t0, dur, direction, a0 in FLIGHTS:
         u = (t - t0) / dur
@@ -397,6 +448,13 @@ def scene_tunnel(t):
         if hal > 0.01:
             blur = 3.5 * (1 - ramp(lt, 0.85, 1.1)) if lt < 1.1 else 0.0
             W.paste_card(frame, cards[skey], CX + hx, 1900 + hy, hw, hrot, hal, blur)
+            # landing flash bloom as the snap peaks on the downbeat
+            fp = (lt - 0.8) / 0.55
+            if 0 <= fp < 1:
+                fr_ = int(lerp(320, 980, ease_out(fp)))
+                gl = glow_sprite().resize((fr_ * 2, fr_ * 2), Image.BILINEAR)
+                gl.putalpha(gl.split()[3].point(lambda v: int(v * (1 - fp) * 0.9)))
+                frame.paste(gl, (int(CX + hx) - fr_, int(1900 + hy) - fr_), gl); del gl
     ov = Image.new("RGBA", (RW, RH), (0, 0, 0, 0))
     draw_embers(ImageDraw.Draw(ov), t, 0.8)
     frame.paste(ov, (0, 0), ov)
@@ -482,20 +540,22 @@ def scene_laptop(t):
 
 def scene_end(t):
     frame = Image.new("RGB", (RW, RH), (2, 2, 4)).convert("RGBA")
-    # white flash at the cut (13.0s), decaying fast
+    # white flash at the cut (59.0s), decaying fast
     fl = max(0.0, 1 - (t - 59.0) / 0.22) if t >= 59.0 else 0.0
     rise = ramp(t, 59.1, 60.6)
-    cy_arc = lerp(6100, 5480, ease_out(rise))
+    # real eclipse (photo asset) rising through the lower frame, corona gently breathing
+    ec = sprites()["eclipse"]
+    ecy = int(lerp(3020, 2740, ease_out(rise)))
+    pulse = 0.92 + 0.08 * math.sin(t * 1.3)
+    gl = Image.new("RGBA", (RW, RH), (0, 0, 0, 0)); gd = ImageDraw.Draw(gl)
+    gd.ellipse([CX - 1750, ecy + 380, CX + 1750, ecy + 1500], fill=GOLD + (int(34 * (0.3 + 0.7 * rise)),))
+    glb = gl.filter(ImageFilter.GaussianBlur(150))
+    frame.paste(glb, (0, 0), glb); del gl, glb
+    ecp = ec.copy()
+    ecp.putalpha(ec.split()[3].point(lambda v: int(v * pulse)))
+    frame.paste(ecp, (CX - ec.width // 2, ecy - ec.height // 2), ecp); del ecp
     ov = Image.new("RGBA", (RW, RH), (0, 0, 0, 0))
-    od = ImageDraw.Draw(ov)
-    # soft horizon glow below the arc: separate layer, heavily blurred
-    gl = Image.new("RGBA", (RW, RH), (0, 0, 0, 0))
-    gd = ImageDraw.Draw(gl)
-    gd.ellipse([CX - 1900, 2750, CX + 1900, 4700], fill=GOLD + (int(30 * (0.3 + 0.7 * rise)),))
-    frame.paste(gl.filter(ImageFilter.GaussianBlur(160)), (0, 0), gl.filter(ImageFilter.GaussianBlur(160))); del gl
-    for wd, al, rr in ((150, 22, 2450), (52, 55, 2450), (17, 235, 2450)):
-        od.ellipse([CX - rr, cy_arc - rr, CX + rr, cy_arc + rr], outline=GOLD + (int(al * (0.25 + 0.75 * rise)),), width=wd)
-    draw_embers(od, t, 0.8)
+    draw_embers(ImageDraw.Draw(ov), t, 0.8)
     frame.paste(ov, (0, 0), ov); del ov
     f = ramp(t, 59.7, 60.9)
     if f > 0.01:
@@ -503,7 +563,7 @@ def scene_end(t):
         if f < 0.999:
             e = e.filter(ImageFilter.GaussianBlur((1 - f) * 14))
             e.putalpha(e.split()[3].point(lambda v: int(v * f)))
-        frame.paste(e, ((RW - e.width) // 2, 1400 + int(46 * (1 - f))), e)
+        frame.paste(e, ((RW - e.width) // 2, 1250 + int(46 * (1 - f))), e)
     if fl > 0.01:
         ov = Image.new("RGBA", (RW, RH), (255, 250, 240, int(fl * 255)))
         frame.paste(ov, (0, 0), ov)
@@ -511,6 +571,12 @@ def scene_end(t):
     return frame.convert("RGB")
 
 def render(t):
+    if 39.55 <= t < 40.0:
+        f = (t - 39.55) / 0.45
+        return Image.blend(scene_tunnel(t).convert("RGB"), scene_gallery(t).convert("RGB"), f)
+    if 49.6 <= t < 50.05:
+        f = (t - 49.6) / 0.45
+        return Image.blend(scene_gallery(t).convert("RGB"), scene_laptop(t).convert("RGB"), f)
     if t < 6.2: return scene_dive(t)
     if t < 8.0: return scene_logo(t)
     if t < 12.0: return scene_prompt(t)
