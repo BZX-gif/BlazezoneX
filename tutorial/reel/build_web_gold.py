@@ -1,0 +1,580 @@
+#!/usr/bin/env python3
+"""BlazeZoneX — ditto recreation of the reference black-hole website ad.
+
+Frame-structure-for-frame-structure match of the user-supplied reference
+(VYU golden accretion-disk ad, landscape 1276x718, 14.42s), with every
+brand element replaced by BlazeZoneX and rendered at Ultra 4K landscape
+(3840x2160 @30):
+
+  0.00-2.30  dive into the GOLDEN accretion vortex (continuous glowing
+             bands + orbiting streaks + photon ring), core fills frame
+  2.30-3.30  wordmark ignites from centre with flicker/focus-pull
+             (reference: "V" -> "VYU.")
+  3.30-5.90  prompt box types itself: "Give it its own arena."
+             (reference: "Give it its own gravity" / Website Custom)
+  5.90-9.20  website cards fly through the vortex tunnel; Home card
+             snaps to hero focus (~7.9s, the reference "float" moment)
+  9.20-11.10 gallery wall pan (mosaic of mini page cards behind), cards
+             suck back into the vortex (~9.8s)
+  11.30-13.0 laptop rises with BlazeZoneX vortex homepage on screen;
+             "Pulls you" / "right in." kinetic side text
+  13.00-14.42 white flash -> eclipse arc rises -> "Build with BlazeZoneX."
+
+Audio: the SAME track as the reference (extracted from the user-supplied
+reference file tutorial/reel/SaveInta.com_*.mp4, loudnormed to -14 LUFS).
+The reference file itself is NOT re-committed by this builder's output.
+
+  python3 build_web_gold.py test   # proof sheet
+  python3 build_web_gold.py        # full render
+Output: ../blazezonex-web-gold-ultra-4k.mp4
+"""
+import os, sys, math, json, subprocess, wave
+sys.path.insert(0, os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ultra")))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import build_ultra as B
+import build_web_reel as W   # page cards (make_card/get_cards/paste_card)
+from PIL import Image, ImageDraw, ImageFilter, ImageEnhance
+import numpy as np
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+WEBG = os.path.join(BASE, "web-gold")
+WORK = os.path.join(WEBG, "work")
+os.makedirs(WORK, exist_ok=True)
+RW, RH, FPS = 3840, 2160, 30
+TOTAL = 14.42
+OUT = os.path.join(os.path.dirname(BASE), "blazezonex-web-gold-ultra-4k.mp4")
+FF = B.FF
+SR = B.SR
+INK, VOLT = B.INK, B.VOLT
+GOLD = (255, 176, 66); AMBER = (255, 140, 32); HOT = (255, 228, 168); DEEP = (255, 105, 18)
+CX, CY = RW // 2, RH // 2
+REF_CANDIDATES = [
+    os.path.join(BASE, "SaveInta.com_AQPoOm960iKVqMJFS4SpZxBGBLhBxZA9TQ2ZFUDCy-JbEd8GxnWBri9G0tqvVpiqQfXzNRGaIN0ZEWke6ThHggo-fV5aEJ5yk7zmouc.mp4"),
+    "/tmp/ref-reel.mp4",
+]
+
+def clamp01(x): return max(0.0, min(1.0, x))
+def ramp(t, a, b):
+    u = clamp01((t - a) / (b - a)) if b > a else (1.0 if t >= b else 0.0)
+    return u * u * (3 - 2 * u)
+def ease_out(t): return 1 - (1 - clamp01(t)) ** 3
+def ease_in(t): u = clamp01(t); return u * u * u
+def ease_inout(t):
+    u = clamp01(t); return u * u * (3 - 2 * u)
+def lerp(a, b, u): return a + (b - a) * u
+def interp_keys(t, keys):
+    if t <= keys[0][0]: return keys[0][1]
+    for (t0, v0), (t1, v1) in zip(keys, keys[1:]):
+        if t <= t1:
+            u = ease_inout((t - t0) / (t1 - t0))
+            return tuple(lerp(a, b, u) for a, b in zip(v0, v1)) if isinstance(v0, tuple) else lerp(v0, v1, u)
+    return keys[-1][1]
+def lerp_col(c1, c2, u): return tuple(int(lerp(a, b, u)) for a, b in zip(c1, c2))
+
+# ---------------- golden vortex ----------------
+_rng = np.random.default_rng(41)
+STREAKS = []
+for _ in range(150):
+    rf = float(_rng.uniform(0.52, 1.55))
+    STREAKS.append(dict(rf=rf, speed=2.6 / (rf * rf), ph=float(_rng.uniform(0, 6.28)),
+                        ln=float(_rng.uniform(0.25, 1.2)), wd=float(_rng.uniform(0.004, 0.016)),
+                        ci=int(_rng.choice(4, p=[0.38, 0.28, 0.22, 0.12]))))
+DISK_COLS = [GOLD, AMBER, HOT, (255, 255, 255)]
+BAND_NOISE = [float(x) for x in _rng.uniform(0.5, 1.3, 36)]
+STARS = [(float(_rng.uniform(0, 3840)), float(_rng.uniform(0, 2160)), float(_rng.uniform(1, 3.4)),
+          int(_rng.uniform(40, 180))) for _ in range(220)]
+EMBERS = []
+for _ in range(160):
+    EMBERS.append(dict(sx=_rng.uniform(0, 1), sy=_rng.random(), sp=_rng.uniform(0.015, 0.05),
+                       size=_rng.uniform(2, 7), ph=_rng.uniform(0, 6.28), fl=_rng.uniform(2, 6),
+                       col=[GOLD, AMBER, HOT][int(_rng.integers(0, 3))]))
+
+def band_color(rf):
+    if rf < 0.75: return lerp_col((255, 255, 255), HOT, (rf - 0.54) / 0.21)
+    if rf < 0.95: return lerp_col(HOT, GOLD, (rf - 0.75) / 0.20)
+    if rf < 1.25: return lerp_col(GOLD, AMBER, (rf - 0.95) / 0.30)
+    return lerp_col(AMBER, DEEP, min(1.0, (rf - 1.25) / 0.33))
+
+def draw_vortex(draw, t, cx, cy, R, alpha_g=1.0, speed_mul=1.0, tilt=0.42):
+    if R < 8 or alpha_g <= 0.01: return
+    for rf, wd_f, al, col in ((0.70, 0.17, 46, GOLD), (1.02, 0.13, 32, AMBER), (1.32, 0.10, 22, DEEP)):
+        r = R * rf
+        draw.arc([cx - r, cy - r * tilt, cx + r, cy + r * tilt], 0, 360,
+                 fill=col + (int(al * alpha_g),), width=max(4, int(R * wd_f)))
+    nb = 36
+    for i in range(nb):
+        rf = 0.54 + (1.58 - 0.54) * i / (nb - 1)
+        r = R * rf
+        if r > 9000: continue
+        bright = float(np.clip((1.2 - rf * 0.5) * BAND_NOISE[i], 0.15, 1.25))
+        a = int(160 * bright * alpha_g)
+        if a < 6: continue
+        draw.ellipse([cx - r, cy - r * tilt, cx + r, cy + r * tilt],
+                     outline=band_color(rf) + (a,), width=max(2, int(R * 0.030)))
+    for s in STREAKS:
+        r = R * s["rf"]
+        if r > 9000: continue
+        a0 = math.degrees(s["ph"] + t * s["speed"] * speed_mul) % 360
+        ln = math.degrees(s["ln"] * (0.55 + 0.24 * s["rf"]))
+        bbox = [cx - r, cy - r * tilt, cx + r, cy + r * tilt]
+        bright = float(np.clip(1.35 - s["rf"] * 0.55, 0.25, 1.0))
+        a = int(235 * bright * alpha_g)
+        if a < 7: continue
+        draw.arc(bbox, a0, a0 + ln, fill=DISK_COLS[s["ci"]] + (a,), width=max(2, int(R * s["wd"] * 1.7)))
+    cr = R * 0.52
+    draw.ellipse([cx - cr, cy - cr * tilt, cx + cr, cy + cr * tilt], fill=(2, 2, 4, int(255 * alpha_g)))
+    pr = R * 0.54
+    draw.ellipse([cx - pr, cy - pr * tilt, cx + pr, cy + pr * tilt],
+                 outline=GOLD + (int(245 * alpha_g),), width=max(3, int(R * 0.014)))
+    pr2 = R * 0.575
+    draw.ellipse([cx - pr2, cy - pr2 * tilt, cx + pr2, cy + pr2 * tilt],
+                 outline=(255, 255, 255, int(115 * alpha_g)), width=max(2, int(R * 0.006)))
+
+def draw_embers(draw, t, alpha_g=1.0):
+    for e in EMBERS:
+        yf = (e["sy"] - t * e["sp"]) % 1.0
+        x = e["sx"] * RW + 40 * math.sin(t * 0.7 + e["ph"] + yf * 6)
+        y = yf * RH
+        r = e["size"] * (0.7 + 0.6 * (1 - yf)) * 1.8
+        a = int(np.clip(85 + 70 * math.sin(t * e["fl"] + e["ph"]), 20, 170) * alpha_g)
+        if a > 6: draw.ellipse([x - r, y - r, x + r, y + r], fill=e["col"] + (a,))
+
+BLACKI = Image.new("RGB", (RW, RH), (0, 0, 0))
+_MASKS = {}
+def fade_black(frame, a):
+    if a <= 0.003: return
+    lvl = int(round(a * 40))
+    if lvl not in _MASKS: _MASKS[lvl] = Image.new("L", (RW, RH), int(lvl / 40 * 255))
+    frame.paste(BLACKI, (0, 0), _MASKS[lvl])
+
+GRAIN = []
+def grain_tiles():
+    if GRAIN: return GRAIN
+    rng = np.random.default_rng(7)
+    for _ in range(4):
+        arr = rng.integers(92, 168, (RH // 2, RW // 2, 3), dtype=np.uint8)
+        rgba = Image.fromarray(arr, "RGB").resize((RW, RH), Image.BILINEAR).convert("RGBA")
+        rgba.putalpha(Image.new("L", (RW, RH), 18))
+        GRAIN.append(rgba)
+    return GRAIN
+
+def wordmark_sprite(size=330):
+    s1, s2 = "BlazeZone", "X"
+    tmp = ImageDraw.Draw(Image.new("RGBA", (8, 8)))
+    f = B.F('ExtraBold', size)
+    w = int(tmp.textlength(s1, font=f) + tmp.textlength(s2, font=f) + 60)
+    img = Image.new("RGBA", (w, size + 90), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    x = 20
+    d.text((x, 24), s1, font=f, fill=INK + (255,))
+    d.text((x + tmp.textlength(s1, font=f), 24), s2, font=f, fill=GOLD + (255,))
+    bbox = img.getbbox()
+    return img.crop(bbox) if bbox else img
+
+def side_text_sprite(text):
+    f = B.F('ExtraBold', 112)
+    tmp = ImageDraw.Draw(Image.new("RGBA", (8, 8)))
+    w = int(tmp.textlength(text, font=f) + 36)
+    img = Image.new("RGBA", (w, 175), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.text((12, 18), text, font=f, fill=INK + (255,))
+    bbox = img.getbbox()
+    return img.crop(bbox) if bbox else img
+
+def end_sprite():
+    tmp = ImageDraw.Draw(Image.new("RGBA", (8, 8)))
+    f1 = B.F('Regular', 150); f2 = B.F('ExtraBold', 150)
+    s1, s2 = "Build with ", "BlazeZoneX"
+    w = int(tmp.textlength(s1, font=f1) + tmp.textlength(s2, font=f2) + 60)
+    img = Image.new("RGBA", (w, 220), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    x = 10
+    d.text((x, 20), s1, font=f1, fill=INK + (255,))
+    x += tmp.textlength(s1, font=f1)
+    d.text((x, 20), s2, font=f2, fill=INK + (255,))
+    x += tmp.textlength(s2, font=f2)
+    d.text((x, 20), ".", font=f2, fill=GOLD + (255,))
+    bbox = img.getbbox()
+    return img.crop(bbox) if bbox else img
+
+def laptop_screen():
+    sw, sh = 1864, 1054
+    img = Image.new("RGBA", (sw, sh), (4, 4, 8, 255))
+    ov = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+    draw_vortex(ImageDraw.Draw(ov), 1.1, sw // 2, sh // 2 + 30, 560, 1.0, 1.0)
+    img.paste(ov.filter(ImageFilter.GaussianBlur(1.2)), (0, 0), ov.filter(ImageFilter.GaussianBlur(1.2)))
+    d = ImageDraw.Draw(img)
+    # top nav
+    f = B.F('ExtraBold', 34, 'Manrope')
+    x = sw + 0  # placeholder (computed below)
+    s = "BLAZEZONE X"; tot = sum(d.textlength(c, font=f) + 6 for c in s) - 6
+    x = sw - 40 - tot
+    for ch in s:
+        d.text((x, 26), ch, font=f, fill=GOLD + (255,) if ch == "X" else INK + (255,))
+        x += d.textlength(ch, font=f) + 6
+    B.ctext(d, sw / 2, sh // 2 - 52, "blazezonex", B.F('ExtraBold', 118), INK + (255,))
+    return img
+
+def make_laptop():
+    LW, LH = 2420, 1560
+    img = Image.new("RGBA", (LW, LH), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    sx, sy, sw, sh = 258, 60, 1904, 1094
+    B.rr(d, [sx, sy, sx + sw, sy + sh], 40, fill=(10, 10, 14, 255), outline=(96, 104, 126, 255), width=4)
+    scr = laptop_screen().resize((sw - 36, sh - 36), Image.LANCZOS)
+    img.paste(scr, (sx + 18, sy + 18), W.rounded_mask(sw - 36, sh - 36, 26))
+    d = ImageDraw.Draw(img)
+    d.ellipse([sx + sw / 2 - 9, sy + 8, sx + sw / 2 + 9, sy + 26], fill=(36, 44, 62, 255))
+    sheen = Image.new("RGBA", (LW, LH), (0, 0, 0, 0))
+    ImageDraw.Draw(sheen).polygon([(sx + 240, sy), (sx + 720, sy), (sx + 320, sy + sh), (sx - 80, sy + sh)], fill=(255, 255, 255, 18))
+    img.alpha_composite(sheen.filter(ImageFilter.GaussianBlur(26)))
+    d = ImageDraw.Draw(img)
+    d.polygon([(sx + 80, sy + sh + 8), (sx + sw - 80, sy + sh + 8), (sx + sw + 180, sy + sh + 190), (sx - 180, sy + sh + 190)],
+              fill=(19, 20, 27, 255), outline=(96, 104, 126, 255))
+    for r in range(3):
+        yy = sy + sh + 52 + r * 38
+        span = int(1250 - r * 170)
+        d.rounded_rectangle([sx + sw / 2 - span / 2, yy, sx + sw / 2 + span / 2, yy + 20], 10, fill=(38, 44, 62, 255))
+    d.rounded_rectangle([sx + sw / 2 - 340, sy + sh + 140, sx + sw / 2 + 340, sy + sh + 164], 12, fill=(50, 58, 82, 255))
+    return img
+
+SPR = {}
+def sprites():
+    if SPR: return SPR
+    SPR["word"] = wordmark_sprite()
+    SPR["end"] = end_sprite()
+    SPR["laptop"] = make_laptop()
+    SPR["pulls"] = side_text_sprite("Pulls you")
+    SPR["rightin"] = side_text_sprite("right in.")
+    # mini cards for gallery mosaic
+    cards = W.get_cards()
+    SPR["minis"] = {k: v.resize((620, 389), Image.LANCZOS) for k, v in cards.items()}
+    return SPR
+
+# ---------------- scenes ----------------
+def scene_dive(t):
+    frame = Image.new("RGB", (RW, RH), (2, 2, 4))
+    u = clamp01(t / 2.3)
+    R = lerp(1080, 3900, u ** 1.7)
+    ov = Image.new("RGBA", (RW, RH), (0, 0, 0, 0))
+    od = ImageDraw.Draw(ov)
+    draw_vortex(od, t, CX + 40 * math.sin(t * 0.8), CY - 20, R, 1.0, 1.0 + u * 1.6)
+    for sx, sy, sr, sa in STARS:
+        od.ellipse([sx - sr, sy - sr, sx + sr, sy + sr], fill=(255, 240, 210, sa))
+    draw_embers(od, t, 0.7)
+    frame.paste(ov, (0, 0), ov)
+    return frame.filter(ImageFilter.GaussianBlur(1.0))
+
+def scene_logo(t):
+    frame = Image.new("RGB", (RW, RH), (2, 2, 4)).convert("RGBA")
+    ov = Image.new("RGBA", (RW, RH), (0, 0, 0, 0))
+    draw_embers(ImageDraw.Draw(ov), t, 0.5)
+    frame.paste(ov, (0, 0), ov); del ov
+    wm = sprites()["word"]
+    p = ramp(t, 2.5, 3.05)
+    fl = 0.82 + 0.18 * math.sin(t * 29.0) * math.exp(-max(0.0, t - 2.3) * 2.6)
+    if p > 0.005:
+        sc = 0.30 + 0.70 * ease_out(p)
+        part = wm.resize((max(16, int(wm.width * sc)), max(16, int(wm.height * sc))), Image.BICUBIC)
+        if p < 0.999: part = part.filter(ImageFilter.GaussianBlur((1 - p) * 13))
+        part.putalpha(part.split()[3].point(lambda v: int(v * fl)))
+        frame.paste(part, (CX - part.width // 2, CY - part.height // 2), part)
+    fade_black(frame, ramp(t, 3.05, 3.35))
+    return frame.convert("RGB")
+
+PROMPT_TEXT = "Give it its own arena."
+def scene_prompt(t):
+    frame = Image.new("RGB", (RW, RH), (2, 2, 4)).convert("RGBA")
+    ov = Image.new("RGBA", (RW, RH), (0, 0, 0, 0))
+    od = ImageDraw.Draw(ov)
+    Rr = 1080
+    od.ellipse([CX - Rr, 1180 - Rr, CX + Rr, 1180 + Rr], outline=GOLD + (215,), width=10)
+    od.ellipse([CX - Rr, 1180 - Rr, CX + Rr, 1180 + Rr], outline=GOLD + (70,), width=42)
+    for k in range(2):
+        a = math.radians((t * 50 + k * 180) % 360)
+        x, y = CX + Rr * math.cos(a), 1180 + Rr * math.sin(a)
+        od.ellipse([x - 14, y - 14, x + 14, y + 14], fill=GOLD + (235,))
+    draw_embers(od, t, 0.6)
+    frame.paste(ov, (0, 0), ov); del ov
+    ein = ramp(t, 3.35, 3.75)
+    eout = ramp(t, 5.5, 5.9)
+    sc = (0.84 + 0.16 * ease_out(ein)) * (1 - 0.30 * eout)
+    al = min(ein, 1 - eout)
+    if sc > 0.05 and al > 0.01:
+        bw, bh = int(2200 * sc), int(350 * sc)
+        x0, y0 = CX - bw // 2, 1060 - bh // 2
+        d = ImageDraw.Draw(frame)
+        d.rounded_rectangle([x0, y0, x0 + bw, y0 + bh], radius=bh // 3,
+                            fill=(13, 13, 18, int(248 * al)), outline=GOLD + (int(175 * al),), width=max(2, int(5 * sc)))
+        fs = max(18, int(76 * sc))
+        f = B.F('Medium', fs)
+        d.text((x0 + int(52 * sc), y0 + int(50 * sc)), "+", font=B.F('Regular', max(18, int(84 * sc))), fill=INK + (int(235 * al),))
+        p = clamp01((t - 3.8) / 1.5)
+        txt = PROMPT_TEXT[:int(round(p * len(PROMPT_TEXT)))]
+        tx = x0 + int(165 * sc); ty = y0 + int(58 * sc)
+        d.text((tx, ty), txt, font=f, fill=INK + (int(250 * al),))
+        tw = d.textlength(txt, font=f) if txt else 0
+        if (t * 1.7) % 1.0 < 0.62 and t < 5.5:
+            d.rectangle([tx + tw + 12, ty + 5, tx + tw + 12 + max(3, int(8 * sc)), ty + fs + 10], fill=GOLD + (int(240 * al),))
+        pill = "Website  ·  Custom"
+        fp = B.F('SemiBold', max(16, int(38 * sc)))
+        pw = int(d.textlength(pill, font=fp) + 92 * sc)
+        px1, py1 = x0 + bw - int(44 * sc) - pw, y0 + bh - int(88 * sc)
+        d.rounded_rectangle([px1, py1, px1 + pw, py1 + int(58 * sc)], radius=int(29 * sc), fill=(26, 26, 34, int(242 * al)))
+        B.ctext(d, px1 + pw / 2 - int(10 * sc), py1 + int(12 * sc), pill, fp, (230, 230, 238, int(242 * al)))
+        _tri = int(9 * sc); _tx = px1 + pw - int(34 * sc)
+        d.polygon([(_tx, py1 + int(23 * sc)), (_tx + 2 * _tri, py1 + int(23 * sc)), (_tx + _tri, py1 + int(36 * sc))],
+                  fill=(230, 230, 238, int(242 * al)))
+    if t > 5.7: fade_black(frame, ramp(t, 5.7, 5.95) * 0.9)
+    return frame.convert("RGB")
+
+FLIGHTS = [  # key, t0, dur, dir, start_angle
+    ("tournaments", 5.95, 2.9, -1, 140),
+    ("rankings",    6.45, 2.9, +1, 10),
+    ("squads",      6.95, 2.9, -1, 280),
+    ("community",   7.45, 2.9, +1, 200),
+    ("hosts",       7.95, 2.7, -1, 65),
+    ("tournaments", 8.55, 2.4, +1, 320),
+]
+def scene_tunnel(t):
+    cards = W.get_cards()
+    frame = Image.new("RGB", (RW, RH), (2, 2, 4)).convert("RGBA")
+    va = ramp(t, 5.85, 6.4) * (1 - ramp(t, 9.4, 10.0))
+    if va > 0.01:
+        ov = Image.new("RGBA", (RW, RH), (0, 0, 0, 0))
+        draw_vortex(ImageDraw.Draw(ov), t, CX, 1120, 620, va * 0.95, 1.7)
+        frame.paste(ov, (0, 0), ov); del ov
+    # wormhole rings
+    ov = Image.new("RGBA", (RW, RH), (0, 0, 0, 0))
+    od = ImageDraw.Draw(ov)
+    for k in range(6):
+        p = (t * 0.45 + k / 6.0) % 1.0
+        r = 220 + p * 2200
+        a = int(100 * (1 - p) * va)
+        if a > 5:
+            od.ellipse([CX - r, 1120 - r * 0.46, CX + r, 1120 + r * 0.46], outline=GOLD + (a,), width=4)
+    frame.paste(ov, (0, 0), ov); del ov
+    items = []
+    for key, t0, dur, direction, a0 in FLIGHTS:
+        u = (t - t0) / dur
+        if 0 <= u <= 1:
+            ang = math.radians(a0 + direction * u * 310)
+            rad = ease_out(u) * 2300
+            w_px = lerp(320, 2400, u ** 1.45)
+            rot = lerp(-150, 150, u) * direction * -1 + direction * 10
+            blur = 8.0 * math.sin(math.pi * clamp01(u)) if 0.15 < u < 0.85 else 0.0
+            alpha = min(ramp(u, 0.0, 0.10), 1 - ramp(u, 0.80, 1.0))
+            x = CX + math.cos(ang) * rad * 1.18
+            y = 1120 + math.sin(ang) * rad * 0.62
+            items.append((u, key, x, y, w_px, rot, alpha, blur))
+    items.sort(key=lambda z: z[0])
+    for _, key, x, y, w_px, rot, alpha, blur in items:
+        W.paste_card(frame, cards[key], x, y, w_px, rot, alpha, blur * 0.7)
+    # hero Home card snap (reference "float" moment ~7.7-8.3s)
+    hu = interp_keys(t, [(7.35, (340, -24, -80, -50, 0.0)), (7.85, (1900, -7, 0, -12, 1.0)),
+                         (8.25, (3300, -2, 0, 0, 1.0)), (8.5, (3480, 0, 0, 10, 1.0)),
+                         (9.0, (4900, 8, 300, 80, 0.0))])
+    hw, hrot, hx, hy, hal = hu
+    if hal > 0.01:
+        blur = 3.5 * (1 - ramp(t, 8.15, 8.4)) if t < 8.4 else 0.0
+        W.paste_card(frame, cards["home"], CX + hx, 1100 + hy, hw, hrot, hal, blur)
+    ov = Image.new("RGBA", (RW, RH), (0, 0, 0, 0))
+    draw_embers(ImageDraw.Draw(ov), t, 0.8)
+    frame.paste(ov, (0, 0), ov)
+    return frame.convert("RGB")
+
+def scene_gallery(t):
+    sp = sprites()
+    cards = W.get_cards()
+    frame = Image.new("RGB", (RW, RH), (2, 2, 5)).convert("RGBA")
+    # mosaic wall of mini page cards, slow pan + dark veil
+    keys = ["home", "tournaments", "squads", "rankings", "community", "hosts"]
+    mw, mh = 640, 401
+    off = int((t - 9.2) * 130) % mw
+    for gy in range(-1, 5):
+        for gx in range(-1, 8):
+            k = keys[(gx + gy * 3) % len(keys)]
+            mini = sp["minis"][k]
+            x = gx * (mw + 36) - off - 300
+            y = gy * (mh + 36) - 160
+            frame.paste(mini, (x, y), mini)
+    veil = Image.new("RGBA", (RW, RH), (2, 2, 6, 150))
+    frame.paste(veil, (0, 0), veil)
+    pan = ease_inout(clamp01((t - 9.3) / 1.5))
+    gx0 = lerp(1350, -1250, pan)
+    shrink = ramp(t, 10.65, 11.15)
+    keys3 = ["tournaments", "squads", "rankings"]
+    rots = [-3, 1.5, -2]
+    for i, key in enumerate(keys3):
+        cx = gx0 + i * 1980
+        cy = 1100 + 26 * math.sin(t * 1.4 + i * 2.1)
+        sc = 1 - 0.9 * shrink
+        cx = lerp(cx, CX, shrink * 0.88)
+        cy = lerp(cy, 1120, shrink * 0.88)
+        W.paste_card(frame, cards[key], cx, cy, 1850 * sc, rots[i] + shrink * 140, 1 - shrink * 0.35)
+    if shrink > 0.02:
+        ov = Image.new("RGBA", (RW, RH), (0, 0, 0, 0))
+        draw_vortex(ImageDraw.Draw(ov), t, CX, 1120, 560 * (0.3 + shrink * 0.9), shrink * 0.9, 1.8)
+        frame.paste(ov, (0, 0), ov)
+    return frame.convert("RGB")
+
+def scene_laptop(t):
+    sp = sprites()
+    frame = Image.new("RGB", (RW, RH), (2, 2, 4)).convert("RGBA")
+    va = ramp(t, 11.15, 11.8) * (1 - ramp(t, 12.7, 13.15))
+    if va > 0.01:
+        ov = Image.new("RGBA", (RW, RH), (0, 0, 0, 0))
+        draw_vortex(ImageDraw.Draw(ov), t, CX, 1120, 760, va * 0.5, 0.85)
+        frame.paste(ov, (0, 0), ov); del ov
+    ein = ramp(t, 11.3, 12.15)
+    eout = ramp(t, 12.75, 13.0)
+    if ein > 0.01 and eout < 0.99:
+        sc = (0.24 + 0.76 * ease_out(ein)) * (1 - 0.30 * eout)
+        rot = lerp(-12, -3, ease_out(ein)) + 3.0 * math.sin(max(0.0, t - 12.15) * 1.2) * ramp(t, 12.15, 12.9)
+        squeeze = 1 - 0.18 * max(0.0, math.sin((t - 12.15) * 1.2 + 0.6)) * ramp(t, 12.15, 12.9)
+        lap = sp["laptop"]
+        lw = int(2420 * sc * squeeze)
+        lh = int(1560 * sc)
+        im = lap.resize((max(16, lw), max(16, lh)), Image.BICUBIC)
+        if abs(rot) > 0.05: im = im.rotate(rot, resample=Image.BICUBIC, expand=True)
+        alpha = min(ein * 1.6, 1.0) * (1 - eout)
+        if alpha < 0.999: im.putalpha(im.split()[3].point(lambda v: int(v * clamp01(alpha))))
+        bob = 12 * math.sin(t * 1.5)
+        ov = Image.new("RGBA", (RW, RH), (0, 0, 0, 0))
+        ImageDraw.Draw(ov).ellipse([CX - 760, 1790, CX + 760, 1925], fill=GOLD + (44,))
+        _ovb = ov.filter(ImageFilter.GaussianBlur(44))
+        frame.paste(_ovb, (0, 0), _ovb)
+        frame.paste(im, (int(CX - im.width / 2), int(1080 - im.height / 2 + bob)), im)
+    for key, side, t0 in (("pulls", -1, 12.35), ("rightin", +1, 12.55)):
+        f = ramp(t, t0, t0 + 0.4) * (1 - ramp(t, 12.8, 13.0))
+        if f > 0.01:
+            s = sp[key].copy()
+            if f < 0.999:
+                s = s.filter(ImageFilter.GaussianBlur((1 - f) * 10))
+                s.putalpha(s.split()[3].point(lambda v: int(v * f)))
+            if side < 0: x = 130 + int(60 * (1 - f))
+            else: x = RW - 130 - s.width - int(60 * (1 - f))
+            frame.paste(s, (x, 1120 - s.height // 2), s)
+    ov = Image.new("RGBA", (RW, RH), (0, 0, 0, 0))
+    draw_embers(ImageDraw.Draw(ov), t, 0.7)
+    frame.paste(ov, (0, 0), ov)
+    return frame.convert("RGB")
+
+def scene_end(t):
+    frame = Image.new("RGB", (RW, RH), (2, 2, 4)).convert("RGBA")
+    # white flash at the cut (13.0s), decaying fast
+    fl = max(0.0, 1 - (t - 13.0) / 0.22) if t >= 13.0 else 0.0
+    rise = ramp(t, 13.05, 13.95)
+    cy_arc = lerp(3950, 3520, ease_out(rise))
+    ov = Image.new("RGBA", (RW, RH), (0, 0, 0, 0))
+    od = ImageDraw.Draw(ov)
+    # soft horizon glow below the arc: separate layer, heavily blurred
+    gl = Image.new("RGBA", (RW, RH), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(gl)
+    gd.ellipse([CX - 2600, 1560, CX + 2600, 3220], fill=GOLD + (int(30 * (0.3 + 0.7 * rise)),))
+    frame.paste(gl.filter(ImageFilter.GaussianBlur(160)), (0, 0), gl.filter(ImageFilter.GaussianBlur(160))); del gl
+    for wd, al, rr in ((150, 22, 2350), (52, 55, 2350), (17, 235, 2350)):
+        od.ellipse([CX - rr, cy_arc - rr, CX + rr, cy_arc + rr], outline=GOLD + (int(al * (0.25 + 0.75 * rise)),), width=wd)
+    draw_embers(od, t, 0.8)
+    frame.paste(ov, (0, 0), ov); del ov
+    f = ramp(t, 13.3, 14.05)
+    if f > 0.01:
+        e = sprites()["end"].copy()
+        if f < 0.999:
+            e = e.filter(ImageFilter.GaussianBlur((1 - f) * 14))
+            e.putalpha(e.split()[3].point(lambda v: int(v * f)))
+        frame.paste(e, ((RW - e.width) // 2, 760 + int(46 * (1 - f))), e)
+    if fl > 0.01:
+        ov = Image.new("RGBA", (RW, RH), (255, 250, 240, int(fl * 255)))
+        frame.paste(ov, (0, 0), ov)
+    fade_black(frame, ramp(t, 14.18, 14.42))
+    return frame.convert("RGB")
+
+def render(t):
+    if t < 2.3: return scene_dive(t)
+    if t < 3.35: return scene_logo(t)
+    if t < 5.95: return scene_prompt(t)
+    if t < 9.2: return scene_tunnel(t)
+    if t < 11.3: return scene_gallery(t)
+    if t < 13.05: return scene_laptop(t)
+    return scene_end(t)
+
+# ---------------- audio: SAME track as reference ----------------
+def build_audio():
+    ref = next((p for p in REF_CANDIDATES if os.path.exists(p)), None)
+    if not ref:
+        print("reference audio file not found:", REF_CANDIDATES); sys.exit(1)
+    raw = os.path.join(WORK, "ref_raw.wav")
+    r = subprocess.run([FF, "-y", "-v", "error", "-i", ref, "-vn", "-ac", "2", "-ar", str(SR), raw], capture_output=True, text=True)
+    if r.returncode != 0: print(r.stderr[-2000:]); sys.exit(1)
+    r1 = subprocess.run([FF, "-i", raw, "-af", "loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json", "-f", "null", "-"], capture_output=True, text=True)
+    measured = None
+    j = r1.stderr[r1.stderr.rfind("{"):] if "{" in r1.stderr else ""
+    try: measured = json.loads(j[:j.rfind("}") + 1])
+    except Exception: pass
+    if measured and "input_i" in measured:
+        af2 = ("loudnorm=I=-14:TP=-1.5:LRA=11:" + f"measured_I={measured['input_i']}:measured_TP={measured['input_tp']}:"
+               f"measured_LRA={measured['input_lra']}:measured_thresh={measured['input_thresh']}:"
+               f"offset={measured['target_offset']}:linear=true")
+        print(f"ref loudnorm pass1: I={measured['input_i']} TP={measured['input_tp']} LRA={measured['input_lra']}", flush=True)
+    else:
+        af2 = "loudnorm=I=-14:TP=-1.5:LRA=11"
+    mastered = os.path.join(WORK, "mastered.wav")
+    r = subprocess.run([FF, "-y", "-i", raw, "-af", af2, "-ar", str(SR), mastered], capture_output=True, text=True)
+    if r.returncode != 0: print(r.stderr[-2500:]); sys.exit(1)
+    return mastered
+
+# ---------------- build ----------------
+def build(test=False):
+    W.get_cards()
+    if test:
+        times = [0.7, 1.6, 2.2, 2.9, 3.8, 4.8, 5.6, 6.8, 7.95, 9.6, 10.5, 12.3, 12.9, 13.9]
+        tw, th = 640, 360
+        rows = (len(times) + 2) // 3
+        sheet = Image.new("RGB", (tw * 3, th * rows), (20, 20, 20))
+        for i, t in enumerate(times):
+            fr = render(t)
+            fr.save(os.path.join(WORK, f"test{i+1:02d}.png"))
+            sheet.paste(fr.resize((tw, th)), ((i % 3) * tw, (i // 3) * th))
+            print(f"test frame t={t} done", flush=True)
+        sheet.save(os.path.join(WEBG, "contact-sheet-web-gold.png"))
+        print("test sheet saved", flush=True)
+        return
+    mastered = build_audio()
+    vonly = os.path.join(WORK, "video_only.mp4")
+    enc_log = open(os.path.join(WORK, "encode.log"), "w")
+    cmd = [FF, "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{RW}x{RH}", "-r", str(FPS), "-i", "-",
+           "-an", "-c:v", "libx264", "-preset", "fast", "-crf", "16",
+           "-maxrate", "10000k", "-bufsize", "20000k", "-pix_fmt", "yuv420p", vonly]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=enc_log)
+    tiles = grain_tiles()
+    nframes = int(TOTAL * FPS); done = 0
+    try:
+        for i in range(nframes):
+            t = i / FPS
+            frame = render(t)
+            if i % 3 == 0:
+                tile = tiles[int(t * FPS // 3) % len(tiles)]
+                frame.paste(tile, (0, 0), tile)
+            proc.stdin.write(frame.tobytes())
+            done += 1
+            if done % 120 == 0: print(f"  frames {done}/{nframes}", flush=True)
+        proc.stdin.close()
+    except BrokenPipeError:
+        proc.wait(); enc_log.close()
+        print(open(os.path.join(WORK, "encode.log")).read()[-3000:]); sys.exit(1)
+    proc.wait(); enc_log.close()
+    if proc.returncode != 0:
+        print(open(os.path.join(WORK, "encode.log")).read()[-3000:]); sys.exit(1)
+    r = subprocess.run([FF, "-y", "-i", vonly, "-i", mastered,
+                        "-map", "0:v", "-map", "1:a", "-c:v", "copy",
+                        "-c:a", "aac", "-b:a", "256k", "-ar", str(SR), "-t", f"{TOTAL:.2f}",
+                        "-metadata", "title=BlazeZoneX - Full Website Reel Gold (Ultra 4K)",
+                        "-movflags", "+faststart", OUT], capture_output=True, text=True)
+    if r.returncode != 0: print(r.stderr[-3000:]); sys.exit(1)
+    subprocess.run([FF, "-y", "-v", "error", "-ss", "8.1", "-i", OUT, "-frames:v", "1",
+                    os.path.join(WEBG, "poster-web-gold.png")], capture_output=True)
+    print("FINAL", OUT, f"{os.path.getsize(OUT)/1e6:.1f} MB", flush=True)
+
+if __name__ == "__main__":
+    build(test=("test" in sys.argv))
