@@ -18,12 +18,15 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 OUTDIR = os.path.join(BASE, "web-gold-reel")
 W, H = 2160, 3840
 INK = (255, 255, 255)
-GOLD = (255, 176, 66)
+GOLD = (198, 255, 74); CYAN = (64, 214, 255)  # website volt/cyan brand theme
 
 def eclipse_sprite(size=1900):
     src = Image.open(os.path.join(OUTDIR, "eclipse-photo.jpg")).convert("RGB")
     w, h = src.size; sq = min(w, h)
     src = src.crop(((w - sq)//2, (h - sq)//2, (w + sq)//2, (h + sq)//2)).resize((size, size), Image.LANCZOS)
+    _arr = np.asarray(src).astype(np.float32)
+    _arr[..., 0] *= 0.52; _arr[..., 1] *= 0.97; _arr[..., 2] *= 1.16  # golden corona -> icy brand cyan-white
+    src = Image.fromarray(np.clip(_arr, 0, 255).astype(np.uint8))
     yy, xx = np.mgrid[0:256, 0:256]
     r = np.sqrt((xx - 127.5)**2 + (yy - 127.5)**2) / 127.5
     m = np.clip(1.18 - r, 0, 1) ** 1.5
@@ -54,7 +57,7 @@ def main():
     bg = Image.fromarray(np.repeat(grad, W, axis=1).astype(np.uint8)).convert("RGBA")
     # warm glow behind eclipse
     gl = Image.new("RGBA", (W, H), (0, 0, 0, 0)); gd = ImageDraw.Draw(gl)
-    gd.ellipse([W//2 - 1050, 2350 - 1050, W//2 + 1050, 2350 + 1050], fill=(255, 176, 66, 46))
+    gd.ellipse([W//2 - 1050, 2350 - 1050, W//2 + 1050, 2350 + 1050], fill=(64, 214, 255, 42))
     glb = gl.filter(ImageFilter.GaussianBlur(160))
     bg.paste(glb, (0, 0), glb); del gl, glb
     # --- real eclipse ---
@@ -65,12 +68,13 @@ def main():
     for _ in range(300):
         x, y = rng.uniform(0, W), rng.uniform(0, H)
         r = rng.uniform(1.2, 3.6); a = int(rng.uniform(40, 180))
-        od.ellipse([x - r, y - r, x + r, y + r], fill=(255, 240, 210, a))
+        od.ellipse([x - r, y - r, x + r, y + r], fill=(215, 245, 255, a))
     emb = Image.new("RGBA", (W, H), (0, 0, 0, 0)); ed = ImageDraw.Draw(emb)
-    for _ in range(90):
+    for _i in range(90):
         x, y = rng.uniform(0, W), rng.uniform(0, H)
         r = rng.uniform(3, 9); a = int(rng.uniform(50, 150))
-        ed.ellipse([x - r, y - r, x + r, y + r], fill=(255, 170, 60, a))
+        _col = GOLD if _i % 2 == 0 else CYAN
+        ed.ellipse([x - r, y - r, x + r, y + r], fill=_col + (a,))
     bg.paste(ov, (0, 0), ov); del ov
     eb = emb.filter(ImageFilter.GaussianBlur(7)); bg.paste(eb, (0, 0), eb); del emb, eb
     # --- top contrast veil so text always pops ---
