@@ -123,3 +123,20 @@ voice-fix v2 audio chain applied (51 utterances levelled, presence +3.1 dB,
 | `hinglish/contact-sheet-reel-hinglish.png` | — | 9-scene proof sheet |
 | `hinglish/audio/seg01–09.wav` | 24 kHz mono | Hinglish narration (voice-01) |
 | `build_reel_hinglish.py` / `fix_hinglish_audio.py` | — | Builders (see `hinglish/TRANSCRIPT.md`) |
+
+## Victor Kane intro film (Ultra 4K)
+
+28s cinematic character teaser — Blender-style pseudo-3D in Pillow/NumPy:
+parallax arena backdrop with camera push-in, rim-lit Victor (volt/cyan/
+violet glows), pseudo-3D shard field, embers, climax streaks, shockwave
+rings, beat flashes/heartbeat shake, kinetic type (name plate behind
+Victor, foreground subtitle, 100% FREE burst, captions, grain, end-card
+crossfade). Voice-00 English lines over synth pad + cinematic hits/
+heartbeat/riser, presence EQ + ducking, loudnorm-locked.
+
+| File | Size | Use |
+|---|---|---|
+| `../blazezonex-victor-intro-ultra-4k.mp4` | 2160×3840, 0:28 | **Victor intro Reel (upload-ready)** |
+| `victor-intro/poster-victor-intro.png` | 2160×3840 | Cover frame (15 s) |
+| `victor-intro/contact-sheet-victor-intro.png` | — | 9-frame proof sheet |
+| `build_victor_intro.py` | — | Builder (see `victor-intro/TRANSCRIPT.md`) |
