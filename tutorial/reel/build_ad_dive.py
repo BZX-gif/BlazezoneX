@@ -632,9 +632,9 @@ def render(t):
 
 # --------------------------------------------------------------------- audio
 def build_audio():
-    import glory_synth_audio as GA  # original copyright-free synthesized underscore
+    import phonk_synth_audio as GA  # original copyright-free synthesized phonk score
     raw = os.path.join(WORK, "synth_raw.wav")
-    GA.make_track(raw, TOTAL, SR)
+    GA.make_phonk(raw, TOTAL, SR)
     r1 = subprocess.run([FF, "-hide_banner", "-i", raw,
                          "-af", "loudnorm=I=-11:TP=-1.2:LRA=11:print_format=json", "-f", "null", "-"],
                         capture_output=True, text=True)
