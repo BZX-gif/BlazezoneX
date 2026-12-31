@@ -43,7 +43,7 @@ WORK = os.path.join(WEBG, "work")
 os.makedirs(WORK, exist_ok=True)
 RW, RH, FPS = 3840, 2160, 30
 TOTAL = 67.0
-SEG_START = 42.0
+SEG_START = 41.95
 MONODY_CANDIDATES = [os.path.join(BASE, "TheFatRat - Monody (feat. Laura Brehm).mp3"), "/tmp/monody.mp3"]
 OUT = os.path.join(os.path.dirname(BASE), "blazezonex-web-gold-ultra-4k.mp4")
 FF = B.FF
@@ -188,17 +188,33 @@ def end_sprite():
     tmp = ImageDraw.Draw(Image.new("RGBA", (8, 8)))
     f1 = B.F('Regular', 150); f2 = B.F('ExtraBold', 150)
     s1, s2 = "Build with ", "BlazeZoneX"
-    w = int(tmp.textlength(s1, font=f1) + tmp.textlength(s2, font=f2) + 60)
-    img = Image.new("RGBA", (w, 220), (0, 0, 0, 0))
+    w1 = int(tmp.textlength(s1, font=f1) + tmp.textlength(s2, font=f2) + tmp.textlength(".", font=f2))
+    url = "blazezonex.vercel.app"
+    fp = B.F('SemiBold', 46)
+    uw = int(tmp.textlength(url, font=fp)) + 130
+    tag = "YOUR GAME.  YOUR GLORY."
+    ft = B.F('SemiBold', 40)
+    tw = int(sum(tmp.textlength(c, font=ft) + 10 for c in tag) - 10)
+    W_ = max(w1, uw, tw) + 40
+    H_ = 308 + 40 + 14
+    img = Image.new("RGBA", (W_, H_), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    x = 10
-    d.text((x, 20), s1, font=f1, fill=INK + (255,))
+    x = (W_ - w1) // 2
+    d.text((x, 6), s1, font=f1, fill=INK + (255,))
     x += tmp.textlength(s1, font=f1)
-    d.text((x, 20), s2, font=f2, fill=INK + (255,))
+    d.text((x, 6), s2, font=f2, fill=INK + (255,))
     x += tmp.textlength(s2, font=f2)
-    d.text((x, 20), ".", font=f2, fill=GOLD + (255,))
+    d.text((x, 6), ".", font=f2, fill=GOLD + (255,))
+    px0 = (W_ - uw) // 2; py0 = 196; ph = 88
+    d.rounded_rectangle([px0, py0, px0 + uw, py0 + ph], radius=ph // 2, fill=(13, 13, 18, 238), outline=GOLD + (235,), width=4)
+    B.ctext(d, W_ / 2, py0 + ph // 2 - 46 // 2 - 4, url, fp, INK + (255,))
+    x = (W_ - tw) // 2
+    for c in tag:
+        d.text((x, 308), c, font=ft, fill=(205, 212, 224, 235))
+        x += tmp.textlength(c, font=ft) + 10
     bbox = img.getbbox()
     return img.crop(bbox) if bbox else img
+
 
 def laptop_screen():
     sw, sh = 1864, 1054
@@ -333,11 +349,11 @@ def scene_prompt(t):
 
 FLIGHT_KEYS = ["tournaments", "rankings", "squads", "community", "hosts"]
 FLIGHTS = []
-for _wi, _w0 in enumerate((12.0, 19.4, 26.6, 33.8)):
+for _wi, _w0 in enumerate((12.0, 16.57, 21.14, 25.71, 30.29, 34.86)):
     for _fi in range(len(FLIGHT_KEYS)):
         _key = FLIGHT_KEYS[(_fi + _wi) % len(FLIGHT_KEYS)]
         _dir = -1 if (_fi + _wi) % 2 == 0 else 1
-        FLIGHTS.append((_key, _w0 + _fi * 0.5, 3.0, _dir, (140 + _fi * 65 + _wi * 37) % 360))
+        FLIGHTS.append((_key, _w0 + _fi * 0.45, 3.2, _dir, (140 + _fi * 65 + _wi * 37) % 360))
 def scene_tunnel(t):
     cards = W.get_cards()
     frame = Image.new("RGB", (RW, RH), (2, 2, 4)).convert("RGBA")
@@ -373,7 +389,7 @@ def scene_tunnel(t):
     for _, key, x, y, w_px, rot, alpha, blur in items:
         W.paste_card(frame, cards[key], x, y, w_px, rot, alpha, blur * 0.7)
     # hero page-card snaps synced to the drop plateau (Home -> Tournaments -> Squads)
-    for skey, st0 in (("home", 16.6), ("tournaments", 23.8), ("squads", 31.0)):
+    for skey, st0 in (("home", 18.05), ("tournaments", 22.54), ("squads", 27.04), ("rankings", 31.53)):
         lt = t - st0
         hw, hrot, hx, hy, hal = interp_keys(lt, [(0.0, (340, -24, -80, -50, 0.0)), (0.55, (1900, -7, 0, -12, 1.0)),
                                                  (0.95, (3300, -2, 0, 0, 1.0)), (1.15, (3480, 0, 0, 10, 1.0)),
@@ -405,7 +421,7 @@ def scene_gallery(t):
     frame.paste(veil, (0, 0), veil)
     pan = ease_inout(clamp01((t - 40.4) / 3.4))
     gx0 = lerp(1350, -1250, pan)
-    shrink = ramp(t, 47.6, 49.2)
+    shrink = ramp(t, 47.8, 49.4)
     keys3 = ["tournaments", "squads", "rankings"]
     rots = [-3, 1.5, -2]
     for i, key in enumerate(keys3):
@@ -448,7 +464,7 @@ def scene_laptop(t):
         _ovb = ov.filter(ImageFilter.GaussianBlur(44))
         frame.paste(_ovb, (0, 0), _ovb)
         frame.paste(im, (int(CX - im.width / 2), int(1080 - im.height / 2 + bob)), im)
-    for key, side, t0 in (("pulls", -1, 53.1), ("rightin", +1, 53.9)):
+    for key, side, t0 in (("pulls", -1, 53.55), ("rightin", +1, 54.12)):
         f = ramp(t, t0, t0 + 0.4) * (1 - ramp(t, 57.9, 58.7))
         if f > 0.01:
             s = sp[key].copy()
@@ -486,7 +502,7 @@ def scene_end(t):
         if f < 0.999:
             e = e.filter(ImageFilter.GaussianBlur((1 - f) * 14))
             e.putalpha(e.split()[3].point(lambda v: int(v * f)))
-        frame.paste(e, ((RW - e.width) // 2, 760 + int(46 * (1 - f))), e)
+        frame.paste(e, ((RW - e.width) // 2, 700 + int(46 * (1 - f))), e)
     if fl > 0.01:
         ov = Image.new("RGBA", (RW, RH), (255, 250, 240, int(fl * 255)))
         frame.paste(ov, (0, 0), ov)
@@ -514,18 +530,18 @@ def build_audio():
                        capture_output=True, text=True)
     if r.returncode != 0: print(r.stderr[-2000:]); sys.exit(1)
     r1 = subprocess.run([FF, "-hide_banner", "-i", raw,
-                         "-af", "loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json", "-f", "null", "-"],
+                         "-af", "loudnorm=I=-11:TP=-1.2:LRA=11:print_format=json", "-f", "null", "-"],
                         capture_output=True, text=True)
     m = re.search(r'"input_i"\s*:\s*"([\-0-9.]+)".*?"input_tp"\s*:\s*"([\-0-9.]+)".*?"input_lra"\s*:\s*"([\-0-9.]+)".*?"input_thresh"\s*:\s*"([\-0-9.]+)".*?"target_offset"\s*:\s*"([\-0-9.]+)"', r1.stderr, re.S)
     mastered = os.path.join(WORK, "mastered.wav")
     if m:
         mi, mtp, mlra, mth, moff = m.groups()
         print(f"monody seg loudnorm pass1: I={mi} TP={mtp} LRA={mlra}")
-        af2 = (f"loudnorm=I=-14:TP=-1.5:LRA=11:measured_I={mi}:measured_TP={mtp}:"
+        af2 = (f"loudnorm=I=-11:TP=-1.2:LRA=11:measured_I={mi}:measured_TP={mtp}:"
                f"measured_LRA={mlra}:measured_thresh={mth}:offset={moff}:linear=true")
     else:
         print("loudnorm pass1 parse failed, single-pass fallback")
-        af2 = "loudnorm=I=-14:TP=-1.5:LRA=11"
+        af2 = "loudnorm=I=-11:TP=-1.2:LRA=11"
     r2 = subprocess.run([FF, "-y", "-v", "error", "-i", raw, "-af", af2, "-ar", str(SR), mastered],
                         capture_output=True, text=True)
     if r2.returncode != 0: print(r2.stderr[-2500:]); sys.exit(1)
@@ -535,7 +551,7 @@ def build_audio():
 def build(test=False):
     W.get_cards()
     if test:
-        times = [1.2, 4.2, 7.0, 9.3, 11.7, 17.6, 24.8, 33.0, 43.5, 48.6, 54.5, 62.5]
+        times = [1.2, 4.2, 7.0, 9.3, 11.7, 19.0, 24.8, 33.0, 43.5, 48.6, 54.5, 62.5]
         tw, th = 640, 360
         rows = (len(times) + 2) // 3
         sheet = Image.new("RGB", (tw * 3, th * rows), (20, 20, 20))
@@ -579,7 +595,7 @@ def build(test=False):
                         "-metadata", "title=BlazeZoneX - Full Website Reel Gold Long Monody Cut (Ultra 4K)",
                         "-movflags", "+faststart", OUT], capture_output=True, text=True)
     if r.returncode != 0: print(r.stderr[-3000:]); sys.exit(1)
-    subprocess.run([FF, "-y", "-v", "error", "-ss", "17.6", "-i", OUT, "-frames:v", "1",
+    subprocess.run([FF, "-y", "-v", "error", "-ss", "19.0", "-i", OUT, "-frames:v", "1",
                     os.path.join(WEBG, "poster-web-gold.png")], capture_output=True)
     print("FINAL", OUT, f"{os.path.getsize(OUT)/1e6:.1f} MB", flush=True)
 
