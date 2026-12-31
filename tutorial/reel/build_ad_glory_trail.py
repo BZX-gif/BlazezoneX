@@ -245,7 +245,7 @@ def flare_overlay(frame, t):
         if a <= t <= b:
             p = (t - a) / (b - a)
             amp = math.sin(math.pi * p)
-            ox, oy, _ = orb_pos(t)
+            ox, oy = CX, int(RH * 0.46)
             dia = int(lerp(900, 3600, ease_out(p)))
             sp = FLARE.resize((dia, dia), Image.LANCZOS)
             sp.putalpha(sp.split()[3].point(lambda v: int(v * amp * 0.85)))
@@ -387,6 +387,12 @@ def scene_s1(t):
     glow.putalpha(glow.split()[3].point(lambda v: int(v * 0.17)))
     frame.paste(glow, (CX - 850, int(RH * 0.44) - 850), glow); d = ImageDraw.Draw(frame)
     dust(d, t, 50, 0.9)
+    for k in range(3):
+        rp = ((t * 0.15) + k / 3.0) % 1.0
+        rr_ = int(lerp(RW * 0.05, RW * 0.58, ease_out(rp)))
+        aa = int(120 * (1 - rp) * ramp(t, 0.4, 1.2))
+        if aa > 6:
+            d.ellipse([CX - rr_, int(RH * 0.44) - rr_, CX + rr_, int(RH * 0.44) + rr_], outline=GOLD + (aa,), width=5)
     frame = caption(frame.convert("RGB"), t, 1.1, "The arena is calling", "Every legend starts\nwith one match.", "Blazezonex  •  Free fire tournaments", y_frac=0.795, head_size=112)
     return frame
 
@@ -407,16 +413,16 @@ def scene_s2(t):
 def scene_s3(t):
     bg = cover_bg("arena-hero-source.png", 0.42)
     frame = push_bg(bg, t, 19.9, 24.9, 1.05, 1.13, cy=0.42).convert("RGBA")
-    p = ease_out(ramp(t, 19.95, 21.8))
+    p = ramp(t, 19.95, 21.6)
     cy = lerp(RH * 0.66, RH * 0.435, ease_out(p))
     scr = phone_screen_match(t)
-    frame = draw_phone(frame, scr, CX, cy, 1180, lerp(-3.0, 0.0, p), alpha=ramp(t, 19.95, 20.8))
+    frame = draw_phone(frame, scr, CX, cy, 1180, lerp(-3.0, 0.0, p), alpha=ramp(t, 19.95, 20.55))
     frame = caption(frame.convert("RGB"), t, 20.4, "Match access", "Your room. Your code.", "Room id + password — only for joined players", y_frac=0.845, head_size=104)
     return frame
 
 
 def scene_s4(t):
-    bg = cover_bg("squads-source.png", 0.35)
+    bg = cover_bg("squads-source.png", 0.27)
     frame = push_bg(bg, t, 24.9, 32.9, 1.03, 1.12).convert("RGBA")
     files = ["host-victor-announce.png", "host-zara-trophy.png", "host-aanya-auth.png", "host-meera-auth.png"]
     names = ["VICTOR", "ZARA", "AANYA", "MEERA"]
@@ -554,7 +560,7 @@ def render(t):
         while idx < len(BOUNDS) and t >= BOUNDS[idx]: idx += 1
         frame = SCENES[idx](t).convert("RGB")
     frame = frame.convert("RGBA")
-    frame = trail_and_flare(frame, t)
+    # light trail removed by request — clean frames, morph blooms only
     frame = flare_overlay(frame, t)
     frame = frame.convert("RGB")
     # fade in from black (0.5s) / out at end
@@ -571,14 +577,9 @@ def render(t):
 
 # --------------------------------------------------------------------- audio
 def build_audio():
-    if not os.path.exists(MONODY):
-        print("Monody song file not found:", MONODY); sys.exit(1)
-    raw = os.path.join(WORK, "monody_raw.wav")
-    af_pre = f"afade=t=in:st=0:d=0.25,afade=t=out:st={TOTAL - 3.0}:d=3.0"
-    r = subprocess.run([FF, "-y", "-v", "error", "-ss", str(SEG_START), "-t", str(TOTAL),
-                        "-i", MONODY, "-vn", "-af", af_pre, "-ac", "2", "-ar", str(SR), raw],
-                       capture_output=True, text=True)
-    if r.returncode != 0: print(r.stderr[-2000:]); sys.exit(1)
+    import glory_synth_audio as GA  # original copyright-free synthesized underscore
+    raw = os.path.join(WORK, "synth_raw.wav")
+    GA.make_track(raw, TOTAL, SR)
     r1 = subprocess.run([FF, "-hide_banner", "-i", raw,
                          "-af", "loudnorm=I=-11:TP=-1.2:LRA=11:print_format=json", "-f", "null", "-"],
                         capture_output=True, text=True)
