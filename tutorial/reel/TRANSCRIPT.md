@@ -140,3 +140,22 @@ heartbeat/riser, presence EQ + ducking, loudnorm-locked.
 | `victor-intro/poster-victor-intro.png` | 2160×3840 | Cover frame (15 s) |
 | `victor-intro/contact-sheet-victor-intro.png` | — | 9-frame proof sheet |
 | `build_victor_intro.py` | — | Builder (see `victor-intro/TRANSCRIPT.md`) |
+
+## Full-website Reel (Ultra 4K, VYU-style)
+
+Website-showcase Reel in the reference black-hole ad structure, restaged
+for BlazeZoneX: volt/cyan vortex dive → BlazeZoneX wordmark ignite →
+prompt typing ("Give India its own arena.") → the site's own pages
+(Home/Tournaments/Squads/Rankings/Community/Hosts as browser-chrome web
+cards in `web-reel/cards/`) flying through a 3D tunnel with the Home card
+snapping to hero → gallery pan → laptop finale ("Pulls you right in.") →
+eclipse end card. Music/SFX only (synth pad, dive sweep, typing ticks,
+card whooshes, hits, risers), −14.14 LUFS measured. See
+`web-reel/TRANSCRIPT.md`.
+
+| File | Size | Use |
+|---|---|---|
+| `../blazezonex-web-reel-ultra-4k.mp4` | 2160×3840, 0:16 | **Full-website Reel (upload-ready)** |
+| `web-reel/poster-web-reel.png` | 2160×3840 | Cover frame (8.55 s hero snap) |
+| `web-reel/contact-sheet-web-reel.png` | — | 13-frame proof sheet |
+| `build_web_reel.py` | — | Builder (cards + vortex + scenes + audio) |
