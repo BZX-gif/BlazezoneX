@@ -632,9 +632,14 @@ def render(t):
 
 # --------------------------------------------------------------------- audio
 def build_audio():
-    import phonk_synth_audio as GA  # original copyright-free synthesized phonk score
-    raw = os.path.join(WORK, "synth_raw.wav")
-    GA.make_phonk(raw, TOTAL, SR)
+    if not os.path.exists(MONODY):
+        print("Monody song file not found:", MONODY); sys.exit(1)
+    raw = os.path.join(WORK, "monody_raw.wav")
+    af_pre = f"afade=t=in:st=0:d=0.25,afade=t=out:st={TOTAL - 3.0}:d=3.0"
+    r = subprocess.run([FF, "-y", "-v", "error", "-ss", str(SEG_START), "-t", str(TOTAL),
+                        "-i", MONODY, "-vn", "-af", af_pre, "-ac", "2", "-ar", str(SR), raw],
+                       capture_output=True, text=True)
+    if r.returncode != 0: print(r.stderr[-2000:]); sys.exit(1)
     r1 = subprocess.run([FF, "-hide_banner", "-i", raw,
                          "-af", "loudnorm=I=-11:TP=-1.2:LRA=11:print_format=json", "-f", "null", "-"],
                         capture_output=True, text=True)
