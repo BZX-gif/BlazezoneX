@@ -1,5 +1,7 @@
 import {deploymentPool,makeDatabase} from './database.mjs';
 import {createFreeFireService,createFreeFireImageService,FreeFireApiError} from './lib/freefire-api.mjs';
+import {createBasicProfileService,fetchAvatarImage,validateFreeFireUid,BasicProfileError,BASIC_PROFILE_HTTP_STATUS,BASIC_PROFILE_USER_MESSAGES,BASIC_PROFILE_PROVIDER,BASIC_PROFILE_ATTRIBUTION} from './lib/freefirejornal-profile.mjs';
+import {basicProfilePage} from './lib/basic-profile-views.mjs';
 import {createServer} from 'node:http';
 import {DatabaseSync} from 'node:sqlite';
 import {randomUUID,randomBytes,scrypt,timingSafeEqual,createHash} from 'node:crypto';
@@ -115,6 +117,7 @@ const pageMeta=path=>{
   tournaments:['Tournaments · BlazeZoneX','Browse Free Fire tournaments with open registration, live standings and audited results.'],
   squads:['Squads · BlazeZoneX','Find Free Fire teammates who play the way you do. Squad recruitment on BlazeZoneX.'],
   intelligence:['Player Intelligence · BlazeZoneX','Search Indian-server Free Fire player profiles by UID.'],
+  'basic-profile':['Basic Player Profile · BlazeZoneX','Look up basic Free Fire player details by UID.'],
   rankings:['Rankings · BlazeZoneX','Competitive Free Fire standings: top players and organizers, calculated from completed tournaments.'],
   community:['Community · BlazeZoneX','Tournament highlights, squad talk and the Free Fire community beyond the match.'],
   dashboard:['Dashboard · BlazeZoneX','Your personal workspace on BlazeZoneX.'],
@@ -153,7 +156,7 @@ function layout(path,u,body,{baseUrl,metaTitle='',metaDesc='',metaImage='',metaA
  const current=href=>path===href||(href!=='/'&&path.startsWith(href+'/'));
  const [pageTitle,pageDesc]=pageMeta(path),rawTheme=path.split('/').filter(Boolean)[0]||'home';
  const title=metaTitle||pageTitle,desc=metaDesc||pageDesc;
- const theme=['home','tournaments','events','squads','rankings','community','dashboard','organizer','admin','login','signup','players','info','search','intelligence'].includes(rawTheme)?rawTheme:'home';
+ const theme=['home','tournaments','events','squads','rankings','community','dashboard','organizer','admin','login','signup','players','info','search','intelligence','basic-profile'].includes(rawTheme)?rawTheme:'home';
  return `<!doctype html>
 <html lang="en">
 <head>
@@ -207,7 +210,7 @@ function layout(path,u,body,{baseUrl,metaTitle='',metaDesc='',metaImage='',metaA
 <footer class="site-footer">
  <div class="footer-inner">
   <div class="footer-col footer-brand">${logo('footer')}<p>India’s independent competitive gaming network. Built for fearless players, verified organizers and the squads behind every Booyah.</p><span class="network-status"><i></i>Circuit online · Season 01</span></div>
-  <nav class="footer-col" aria-label="Explore"><h2>Explore</h2>${[['/search','Network search'],['/tournaments','Tournament arena'],['/squads','SquadLink'],['/rankings','Hall of fame'],['/intelligence','Player intelligence'],['/community','Community feed']].map(([h,l])=>`<a href="${h}">${l}</a>`).join('')}</nav>
+  <nav class="footer-col" aria-label="Explore"><h2>Explore</h2>${[['/search','Network search'],['/tournaments','Tournament arena'],['/squads','SquadLink'],['/rankings','Hall of fame'],['/intelligence','Player intelligence'],['/basic-profile','Basic player profile'],['/community','Community feed']].map(([h,l])=>`<a href="${h}">${l}</a>`).join('')}</nav>
   <nav class="footer-col" aria-label="Compete"><h2>Compete</h2><a href="/signup">Create free account</a><a href="/organizer">Host a tournament</a><a href="/dashboard">Player dashboard</a><a href="/info/contact">Report an issue</a></nav>
   <nav class="footer-col" aria-label="Company"><h2>Network</h2>${[['about','Our story'],['toolkit','Competitor Toolkit'],['guidelines','Fair play code'],['privacy','Privacy'],['terms','Terms of arena']].map(([p,l])=>`<a href="/info/${p}">${l}</a>`).join('')}</nav>
  </div>
@@ -227,7 +230,15 @@ export function parseMaintenanceFlag(value) {
  if (typeof value === 'boolean') return value;
  return !['0', 'false', 'no', 'off'].includes(String(value).trim().toLowerCase());
 }
-export function createApp(file=':memory:', origin='', {readOnly=false,pool,adminEmail=process.env.ADMIN_EMAIL||'',anonTtl=5000,freeFireFetch=fetch,requestTimeoutMs=Number(process.env.REQUEST_TIMEOUT_MS)||15000,intelligenceMaintenance=false}={}){
+// Separate Basic Profile feature flag: enabled by default, and independent of
+// the advanced Player Intelligence maintenance gate above. Only an explicit
+// false-like value (or boolean false) disables it.
+export function parseBasicProfileFlag(value) {
+ if (value === undefined || value === null) return true;
+ if (typeof value === 'boolean') return value;
+ return !['0', 'false', 'no', 'off'].includes(String(value).trim().toLowerCase());
+}
+export function createApp(file=':memory:', origin='', {readOnly=false,pool,adminEmail=process.env.ADMIN_EMAIL||'',anonTtl=5000,freeFireFetch=fetch,requestTimeoutMs=Number(process.env.REQUEST_TIMEOUT_MS)||15000,intelligenceMaintenance=false,basicProfileFetch=fetch,basicProfileEnabled=true,basicProfileTimeoutMs=100000,basicProfilePollIntervalMs,basicProfilePollMaxWaitMs}={}){
  const requestTimeout=Number.isFinite(Number(requestTimeoutMs))&&Number(requestTimeoutMs)>0?Number(requestTimeoutMs):15000;
  // Use a trusted public origin for cached share previews and calendar links, never the request Host.
  const baseUrl=origin?new URL(origin).origin:'https://blazezonex.vercel.app';
@@ -300,6 +311,16 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
  const lookupPlayer=createFreeFireService({fetchImpl:freeFireFetch});
  const lookupPlayerImage=createFreeFireImageService({fetchImpl:freeFireFetch});
  const intelligenceRates=new Map();
+ // Isolated Basic Profile service: separate provider, cache, and throttle from
+ // the advanced Player Intelligence module and its maintenance gate.
+ const BASIC_PROFILE_ENABLED=parseBasicProfileFlag(basicProfileEnabled);
+ const basicProfileTimeout=Number.isFinite(Number(basicProfileTimeoutMs))&&Number(basicProfileTimeoutMs)>0?Number(basicProfileTimeoutMs):100000;
+ const lookupBasicProfile=createBasicProfileService({
+  fetchImpl:basicProfileFetch,timeoutMs:basicProfileTimeout,
+  ...(Number.isFinite(Number(basicProfilePollIntervalMs))&&Number(basicProfilePollIntervalMs)>0?{pollIntervalMs:Number(basicProfilePollIntervalMs)}:{}),
+  ...(Number.isFinite(Number(basicProfilePollMaxWaitMs))&&Number(basicProfilePollMaxWaitMs)>0?{pollMaxWaitMs:Number(basicProfilePollMaxWaitMs)}:{})
+ });
+ const basicProfileRates=new Map();
  const hostPollRates=new Map(); // Meera's poll throttle, per player/IP (mirrors intelligenceRates).
  const INTELLIGENCE_MAINTENANCE=Boolean(intelligenceMaintenance); // Injectable; production entry points default to ON.
  // Short-lived, per-instance cache for PUBLIC anonymous HTML only. Requests
@@ -315,12 +336,16 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
   let timedOut=false;
   const writeHead=res.writeHead.bind(res),endResponse=res.end.bind(res);
   const timeoutBody=Buffer.from('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Taking too long · BlazeZoneX</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#070914;color:#f6f8ff;font:16px/1.6 system-ui,sans-serif}main{max-width:34rem;padding:2rem;border:1px solid #343b61;border-radius:1rem;background:#11162c}h1{margin:0 0 .5rem;font-size:1.5rem}a{color:#8ff3ff}</style></head><body><main><h1>This request is taking too long.</h1><p>The page did not finish loading. Check your connection and try again.</p><a href="/">Return to the arena</a></main></body></html>');
+  // Basic Profile may legitimately poll the provider for up to 90s, so its
+  // API requests get a guard at least as long as the overall provider timeout.
+  const isBasicProfileRequest=typeof req.url==='string'&&(req.url==='/api/basic-profile'||req.url.startsWith('/api/basic-profile?')||req.url.startsWith('/api/basic-profile/'));
+  const effectiveRequestTimeout=isBasicProfileRequest?Math.max(requestTimeout,basicProfileTimeout+5000):requestTimeout;
   const guard=setTimeout(()=>{
    if(timedOut||res.headersSent||res.writableEnded)return;
    timedOut=true;
    writeHead(504,{'Content-Type':'text/html; charset=utf-8','Content-Length':timeoutBody.length,'Cache-Control':'private, no-store','Retry-After':'1','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});
    endResponse(req.method==='HEAD'?undefined:timeoutBody);
-  },requestTimeout);
+  },effectiveRequestTimeout);
   const clearGuard=()=>clearTimeout(guard);
   res.once('finish',clearGuard);res.once('close',clearGuard);
   res.writeHead=function(...args){return timedOut||res.headersSent||res.writableEnded?res:writeHead(...args);};
@@ -380,6 +405,37 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
      // PLAYER_NOT_FOUND is reserved: no verified provider contract exists, so it is never emitted.
      const status=({INVALID_UID:400,INVALID_MEDIA:404,UPSTREAM_REJECTED:400,RATE_LIMITED:429,TIMEOUT:504,REGION_MISMATCH:422,IDENTITY_MISMATCH:502,MALFORMED_RESPONSE:502,PROVIDER_UNAVAILABLE:503,UPSTREAM_UNAVAILABLE:503,PLAYER_NOT_FOUND:404})[e.code]||503;
      return sendJson(status,{error:e instanceof FreeFireApiError?e.message:'Player lookup is temporarily unavailable.'},status===429?retryAfter:undefined);
+    }
+   }
+   if(path==='/api/basic-profile'||path==='/api/basic-profile/avatar'){
+    const sendJson=(status,body,extra)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...(extra||{})});res.end(JSON.stringify(body));};
+    const retryAfter={'Retry-After':'60'};
+    if(!BASIC_PROFILE_ENABLED)return sendJson(503,{error:BASIC_PROFILE_USER_MESSAGES.FEATURE_DISABLED});
+    if(req.method!=='GET')return sendJson(405,{error:'Method not allowed.'});
+    const address=req.socket.remoteAddress||'unknown', timestamp=now();
+    if(basicProfileRates.size>1000)for(const [ip,entry] of basicProfileRates)if(entry.until<=timestamp)basicProfileRates.delete(ip);
+    let rate=basicProfileRates.get(address);
+    if(!rate||rate.until<=timestamp){
+     if(basicProfileRates.size>=5000)return sendJson(429,{error:'Too many requests. Please try again later.'},retryAfter);
+     rate={until:timestamp+60000,count:0};basicProfileRates.set(address,rate);
+    }
+    if(++rate.count>30)return sendJson(429,{error:'Too many requests. Please try again in a minute.'},retryAfter);
+    try{
+     const values=url.searchParams.getAll('uid');
+     if(values.length!==1)return sendJson(400,{error:'Enter one numeric Free Fire UID.'});
+     validateFreeFireUid(values[0]);
+     const result=await lookupBasicProfile(values[0]);
+     if(path==='/api/basic-profile/avatar'){
+      if(!result.profile.avatarUrl)return sendJson(404,{error:'Player avatar is not available.'});
+      const image=await fetchAvatarImage(result.profile.avatarUrl,{fetchImpl:basicProfileFetch});
+      res.writeHead(200,{'Content-Type':image.contentType,'Content-Length':image.bytes.byteLength,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+      return res.end(image.bytes);
+     }
+     return sendJson(200,{...result,provider:BASIC_PROFILE_PROVIDER,attribution:BASIC_PROFILE_ATTRIBUTION});
+    }catch(e){
+     const status=BASIC_PROFILE_HTTP_STATUS[e.code]||503;
+     const message=e instanceof BasicProfileError?(BASIC_PROFILE_USER_MESSAGES[e.code]||'Basic profile lookup is temporarily unavailable.'):'Basic profile lookup is temporarily unavailable.';
+     return sendJson(status,{error:message},status===429?retryAfter:undefined);
     }
    }
    if(req.method==='GET'&&!req.headers.cookie){
@@ -863,11 +919,16 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
    <section class="home-section archive-section"><div class="section-head"><div><p class="eyebrow">07 / Receipts, not rumors</p><h2>Recent <em>champions.</em></h2></div><a class="section-link" href="/tournaments?state=Completed">Explore results archive${ic('arrow')}</a></div>${tiles(recent,'Completed events will appear here.',cardOpts)}</section>
    <section class="callout">${picture('tournaments',{className:'callout-media',sizes:'(max-width: 1280px) 100vw, 1240px',position:'center'})}<div class="callout-grid" aria-hidden="true"></div><div class="callout-copy"><p class="eyebrow">The arena is open</p><h2>THE LOBBY IS WAITING.<br><em>MAKE IT YOURS.</em></h2><p>${u?'Your next match is closer than you think. Jump back in and make this game count.':'No entry fee. No gatekeepers. Just you, your squad and a shot at the top.'}</p><div class="actions"><a class="button" href="${u?'/dashboard':'/signup'}">${u?'Open dashboard':'Claim your free account'}${ic('arrow')}</a><a class="button ghost" href="/tournaments">Browse tournaments</a></div></div><span class="callout-stamp" aria-hidden="true">FREE TO PLAY<br>BUILT TO WIN</span></section>`);
    }
+   if(page==='basic-profile'&&!key){
+    const requested=url.searchParams.getAll('uid');
+    const prefill=requested.length===1&&/^[0-9]{8,20}$/.test(requested[0])?requested[0]:'';
+    return show(basicProfilePage({prefill,enabled:BASIC_PROFILE_ENABLED}));
+   }
    if(page==='intelligence'&&!key){
-    if(INTELLIGENCE_MAINTENANCE)return show(`<div class="intel-page"><div class="intel-topline"><span>PAPER / PLAYER INTELLIGENCE</span><span>INDIA SERVER · UID LOOKUP</span></div><section class="intel-intro"><p class="intel-kicker">Player Intelligence by Paper</p><h1>Under<br><em>maintenance.</em></h1><p>Player Intelligence is temporarily unavailable while we carry out maintenance. Please check back soon.</p></section></div>`);
+    if(INTELLIGENCE_MAINTENANCE)return show(`<div class="intel-page"><div class="intel-topline"><span>PAPER / PLAYER INTELLIGENCE</span><span>INDIA SERVER · UID LOOKUP</span></div><section class="intel-intro"><p class="intel-kicker">Player Intelligence by Paper</p><h1>Under<br><em>maintenance.</em></h1><p>Player Intelligence is temporarily unavailable while we carry out maintenance. Please check back soon.</p></section><p class="intel-hint"><a href="/basic-profile">Basic Player Profile →</a></p></div>`);
     const requestedUids=url.searchParams.getAll('uid');
     const prefill=requestedUids.length===1&&/^[0-9]{1,20}$/.test(requestedUids[0])?requestedUids[0]:'';
-    return show(`<div class="intel-page"><div class="intel-topline"><span>PAPER / PLAYER INTELLIGENCE</span><span>INDIA SERVER · UID LOOKUP</span></div><section class="intel-intro"><p class="intel-kicker">Player Intelligence by Paper</p><h1>Know the<br><em>player.</em></h1><p>Go beyond the name. Explore the available account, competitive and guild details returned for a Free Fire UID.</p></section><section class="intel-search" aria-labelledby="intel-search-heading"><div class="intel-search-heading"><div><span class="intel-index">01 / START HERE</span><h2 id="intel-search-heading">Initialize a scan</h2><p>Enter an Indian-server Free Fire UID to retrieve a profile.</p></div><span class="intel-source">PAPER / INTELLIGENCE</span></div><form data-intelligence-form action="/intelligence" method="get"><label for="intel-uid">FREE FIRE UID</label><div class="intel-input-row"><input id="intel-uid" name="uid" inputmode="numeric" pattern="[0-9]{1,20}" maxlength="20" required autocomplete="off" value="${esc(prefill)}" placeholder="Enter player UID"><button type="submit">INITIALIZE SCAN <span aria-hidden="true">↗</span></button></div><p class="intel-hint">Numbers only · Indian server · No account required</p></form><p class="intel-status" data-intelligence-status role="status" aria-live="polite"></p><noscript><p class="intel-hint">JavaScript is required to run a player lookup.</p></noscript></section><div data-intelligence-results></div><section class="intel-footnote"><span>ABOUT THIS DATA</span><p>Paper presents information from an independent, unofficial data provider. Only available fields are shown. Match statistics and rank names are not inferred. BlazeZoneX is not affiliated with Garena.</p></section></div>`);
+    return show(`<div class="intel-page"><div class="intel-topline"><span>PAPER / PLAYER INTELLIGENCE</span><span>INDIA SERVER · UID LOOKUP</span></div><section class="intel-intro"><p class="intel-kicker">Player Intelligence by Paper</p><h1>Know the<br><em>player.</em></h1><p>Go beyond the name. Explore the available account, competitive and guild details returned for a Free Fire UID.</p></section><section class="intel-search" aria-labelledby="intel-search-heading"><div class="intel-search-heading"><div><span class="intel-index">01 / START HERE</span><h2 id="intel-search-heading">Initialize a scan</h2><p>Enter an Indian-server Free Fire UID to retrieve a profile.</p></div><span class="intel-source">PAPER / INTELLIGENCE</span></div><form data-intelligence-form action="/intelligence" method="get"><label for="intel-uid">FREE FIRE UID</label><div class="intel-input-row"><input id="intel-uid" name="uid" inputmode="numeric" pattern="[0-9]{1,20}" maxlength="20" required autocomplete="off" value="${esc(prefill)}" placeholder="Enter player UID"><button type="submit">INITIALIZE SCAN <span aria-hidden="true">↗</span></button></div><p class="intel-hint">Numbers only · Indian server · No account required</p></form><p class="intel-status" data-intelligence-status role="status" aria-live="polite"></p><noscript><p class="intel-hint">JavaScript is required to run a player lookup.</p></noscript></section><div data-intelligence-results></div><section class="intel-footnote"><span>ABOUT THIS DATA</span><p>Paper presents information from an independent, unofficial data provider. Only available fields are shown. Match statistics and rank names are not inferred. BlazeZoneX is not affiliated with Garena.</p></section><p class="intel-hint"><a href="/basic-profile">Looking for a quick basic profile? Open Basic Player Profile →</a></p></div>`);
    }
    if(page==='signup'||page==='login'){
     if(u)return go('/dashboard');const signup=page==='signup',nextParam=safeNext(url.searchParams.get('next')),nextHidden=nextParam?`<input type="hidden" name="next" value="${esc(nextParam)}">`:'';
@@ -1276,7 +1337,7 @@ function configuredApp(){
  const origin=process.env.APP_ORIGIN||'';
  const pool=process.env.DATABASE_URL?deploymentPool(process.env.DATABASE_URL,process.env.DATABASE_CA_CERT):undefined;
  if(pool&&onVercel&&(!origin.startsWith('https://')||new URL(origin).origin!==origin))throw new Error('Set APP_ORIGIN to the exact deployment HTTPS origin.');
- return createApp(onVercel?':memory:':(process.env.DB_PATH||'blazezonex.sqlite'),origin,{pool,readOnly:onVercel&&!pool,adminEmail:process.env.ADMIN_EMAIL||'',intelligenceMaintenance:parseMaintenanceFlag(process.env.PLAYER_INTELLIGENCE_MAINTENANCE)});
+ return createApp(onVercel?':memory:':(process.env.DB_PATH||'blazezonex.sqlite'),origin,{pool,readOnly:onVercel&&!pool,adminEmail:process.env.ADMIN_EMAIL||'',intelligenceMaintenance:parseMaintenanceFlag(process.env.PLAYER_INTELLIGENCE_MAINTENANCE),basicProfileEnabled:parseBasicProfileFlag(process.env.BASIC_PROFILE_ENABLED)});
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){const {server}=configuredApp();server.listen(Number(process.env.PORT||3000),'0.0.0.0',()=>console.log('BlazeZoneX ready'));}
 

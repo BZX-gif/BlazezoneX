@@ -4,8 +4,9 @@
   var root = document.documentElement;
   root.classList.add('js');
   var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  var NAV_TIMEOUT = 10000, SEARCH_TIMEOUT = 6000, INTEL_TIMEOUT = 12000;
+  var NAV_TIMEOUT = 10000, SEARCH_TIMEOUT = 6000, INTEL_TIMEOUT = 12000, BASIC_PROFILE_TIMEOUT = 100000;
   var intelligenceAbort = null, intelligenceSequence = 0;
+  var basicProfileAbort = null, basicProfileSequence = 0;
 
   /* Every client request gets a deadline and, where supported, an abort signal.
      A race alone would still leave the socket open; aborting also releases the
@@ -715,6 +716,8 @@
       // spinner survive into a different SPA route.
       intelligenceSequence++;
       if (intelligenceAbort) { intelligenceAbort.abort(); intelligenceAbort = null; }
+      basicProfileSequence++;
+      if (basicProfileAbort) { basicProfileAbort.abort(); basicProfileAbort = null; }
       main.innerHTML = fresh.innerHTML;
       main.removeAttribute('aria-busy');
       document.title = doc.title;
@@ -735,6 +738,7 @@
       syncAllMatchMapFields(main);
       initializeTournamentWizards(main);
       initializeIntelligence(main);
+      initializeBasicProfile(main);
       syncArenaHost();
       var live = document.querySelectorAll('.site-nav a[href]');
       var next = {};
@@ -1473,6 +1477,200 @@
   }
   initializeIntelligence(document);
 
+  /* ----- Basic Player Profile: isolated FreeFireJornal provider ----- */
+  // All player-supplied text is written via textContent; no provider string is
+  // ever interpolated into HTML.
+  function bpxNode(tag, cls, text) {
+    var el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text !== undefined && text !== null) el.textContent = String(text);
+    return el;
+  }
+  function bpxCount(value) {
+    return value === null || value === undefined || value === ''
+      ? null : Number(value).toLocaleString('en-IN');
+  }
+  function bpxSafeProfileUrl(value, uid) {
+    if (typeof value !== 'string' || !/^[0-9]{8,20}$/.test(String(uid))) return null;
+    var url;
+    try { url = new URL(value); } catch (err) { return null; }
+    if (url.protocol !== 'https:' || url.origin !== 'https://freefirejornal.com' ||
+        url.username || url.password || url.search || url.hash) return null;
+    var pattern = new RegExp('^/[a-z]{2}(?:-[A-Z]{2})?/profile/' + uid + '/?$', 'i');
+    return pattern.test(url.pathname) ? url.href : null;
+  }
+  function bpxStat(label, value, linkUrl) {
+    var item = bpxNode('div'), dd;
+    item.appendChild(bpxNode('dt', '', label));
+    if (linkUrl) {
+      dd = bpxNode('dd');
+      var link = bpxNode('a', 'bpx-external', 'View on FreeFireJornal ↗');
+      link.href = linkUrl; link.target = '_blank'; link.rel = 'noopener noreferrer';
+      dd.appendChild(link);
+    } else if (value === null || value === undefined || value === '') {
+      dd = bpxNode('dd', 'bpx-empty', 'Not provided');
+    } else if (label === 'Last updated') {
+      dd = bpxNode('dd');
+      var date = new Date(value), time = bpxNode('time');
+      time.dateTime = String(value);
+      time.textContent = isNaN(date.getTime()) ? 'Not provided' : date.toLocaleString();
+      dd.appendChild(time);
+    } else dd = bpxNode('dd', '', value);
+    item.appendChild(dd);
+    return item;
+  }
+  function bpxGroup(index, title, stats) {
+    var group = bpxNode('section', 'bpx-group');
+    var head = bpxNode('div', 'bpx-group-head');
+    head.appendChild(bpxNode('p', 'bpx-index', index));
+    head.appendChild(bpxNode('h4', '', title));
+    group.appendChild(head);
+    var list = bpxNode('dl', 'bpx-stats');
+    stats.forEach(function (stat) { list.appendChild(stat); });
+    group.appendChild(list);
+    return group;
+  }
+  function bpxSkeleton() {
+    var wrap = bpxNode('div', 'bpx-skeleton');
+    wrap.setAttribute('aria-hidden', 'true');
+    var identity = bpxNode('div', 'bpx-skel-identity');
+    identity.appendChild(bpxNode('div', 'bpx-skel-avatar'));
+    var lines = bpxNode('div');
+    lines.appendChild(bpxNode('div', 'bpx-skel-line wide'));
+    lines.appendChild(bpxNode('div', 'bpx-skel-line short'));
+    identity.appendChild(lines);
+    wrap.appendChild(identity);
+    var tiles = bpxNode('div', 'bpx-skel-tiles');
+    tiles.appendChild(bpxNode('div', 'bpx-skel-tile'));
+    tiles.appendChild(bpxNode('div', 'bpx-skel-tile'));
+    wrap.appendChild(tiles);
+    return wrap;
+  }
+  function bpxErrorBox(message) {
+    var box = bpxNode('div', 'bpx-error');
+    box.setAttribute('role', 'alert');
+    box.appendChild(bpxNode('h3', '', 'Profile unavailable'));
+    box.appendChild(bpxNode('p', '', message));
+    return box;
+  }
+  function renderBasicProfile(payload) {
+    var p = payload.profile || {}, uid = String(p.playerId || '');
+    var card = bpxNode('article', 'bpx-card');
+    card.setAttribute('aria-label', 'Basic player profile');
+    var glow = bpxNode('div', 'bpx-card-glow');
+    glow.setAttribute('aria-hidden', 'true');
+    card.appendChild(glow);
+    var identity = bpxNode('div', 'bpx-identity');
+    var avatarWrap = bpxNode('div', 'bpx-avatar');
+    var fallback = bpxNode('span', 'bpx-avatar-fallback', String(p.nickname || '?').trim().slice(0, 1).toUpperCase() || '?');
+    fallback.setAttribute('aria-hidden', 'true');
+    if (p.avatarUrl && /^[0-9]{8,20}$/.test(uid)) {
+      var img = bpxNode('img');
+      img.src = '/api/basic-profile/avatar?uid=' + encodeURIComponent(uid);
+      img.alt = ''; img.width = 88; img.height = 88; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer';
+      img.addEventListener('error', function () { if (img.parentNode) img.parentNode.removeChild(img); });
+      avatarWrap.appendChild(img);
+    }
+    avatarWrap.appendChild(fallback);
+    identity.appendChild(avatarWrap);
+    var copy = bpxNode('div', 'bpx-identity-copy');
+    copy.appendChild(bpxNode('p', 'bpx-index', 'BASIC PROFILE · VERIFIED UID'));
+    copy.appendChild(bpxNode('h3', 'bpx-nickname', p.nickname));
+    var tags = bpxNode('div', 'bpx-tags');
+    tags.appendChild(bpxNode('span', 'bpx-tag', 'UID ' + uid));
+    if (p.region) tags.appendChild(bpxNode('span', 'bpx-tag bpx-tag-region', p.region));
+    copy.appendChild(tags);
+    identity.appendChild(copy);
+    identity.appendChild(bpxNode('span', 'bpx-badge', payload.cached ? 'CACHED RESPONSE' : 'FREE FIRE JORNAL'));
+    card.appendChild(identity);
+    var sections = bpxNode('div', 'bpx-sections');
+    sections.appendChild(bpxGroup('02 / PLAYER OVERVIEW', 'Player overview', [
+      bpxStat('Level', p.level === null || p.level === undefined ? null : String(p.level)),
+      bpxStat('Likes', bpxCount(p.likes))
+    ]));
+    sections.appendChild(bpxGroup('03 / RANK OVERVIEW', 'Rank overview', [
+      bpxStat('Rank', p.rank),
+      bpxStat('Rank points', bpxCount(p.rankPoints))
+    ]));
+    sections.appendChild(bpxGroup('04 / ADDITIONAL INFORMATION', 'Additional information', [
+      bpxStat('Last updated', p.updatedAt),
+      bpxStat('Public profile', null, bpxSafeProfileUrl(p.profileUrl, uid))
+    ]));
+    card.appendChild(sections);
+    card.appendChild(bpxNode('p', 'bpx-card-foot',
+      'Data: Free Fire Jornal by Remmi · Only fields returned by the provider are shown · Advanced statistics are not included.'));
+    return card;
+  }
+  function bpxFriendly(message) {
+    var err = new Error(message || 'The player service returned an incomplete profile.');
+    err.bpxFriendly = true;
+    return err;
+  }
+  document.addEventListener('submit', function (e) {
+    var form = e.target;
+    if (!form.matches || !form.matches('[data-basic-profile-form]')) return;
+    e.preventDefault();
+    if (form.hasAttribute('data-busy')) return;
+    var page = form.closest('.bpx-page');
+    if (!page) return;
+    var input = form.querySelector('[name=uid]'), uid = input ? String(input.value || '').trim() : '';
+    var status = page.querySelector('[data-basic-profile-status]'), results = page.querySelector('[data-basic-profile-results]');
+    if (!/^[0-9]{8,20}$/.test(uid)) {
+      status.className = 'bpx-status is-error';
+      status.textContent = 'Enter a numeric Free Fire UID of 8 to 20 digits.';
+      return;
+    }
+    var button = form.querySelector('button[type=submit]');
+    if (basicProfileAbort) basicProfileAbort.abort();
+    var controller = window.AbortController ? new window.AbortController() : null;
+    basicProfileAbort = controller;
+    var sequence = ++basicProfileSequence;
+    form.setAttribute('data-busy', ''); button.disabled = true;
+    status.className = 'bpx-status is-loading'; status.textContent = 'Retrieving basic profile…';
+    results.replaceChildren(bpxSkeleton());
+    function cleanup() {
+      if (sequence === basicProfileSequence && basicProfileAbort === controller) basicProfileAbort = null;
+      form.removeAttribute('data-busy'); button.disabled = false;
+    }
+    requestWithDeadline('/api/basic-profile?uid=' + encodeURIComponent(uid),
+      { credentials: 'same-origin', cache: 'no-store', signal: controller ? controller.signal : undefined },
+      BASIC_PROFILE_TIMEOUT,
+      function (res) {
+        return res.json().catch(function () { return {}; }).then(function (body) {
+          if (!res.ok) throw bpxFriendly(typeof body.error === 'string' && body.error ? body.error : 'Basic profile lookup is temporarily unavailable.');
+          return body;
+        });
+      })
+      .then(function (body) {
+        if (!form.isConnected || sequence !== basicProfileSequence) return;
+        if (!body.profile || body.profile.playerId !== uid || typeof body.profile.nickname !== 'string') {
+          throw bpxFriendly('The player service returned an incomplete profile.');
+        }
+        results.replaceChildren(renderBasicProfile(body));
+        status.className = 'bpx-status';
+        status.textContent = 'Basic profile retrieved · Free Fire Jornal by Remmi.';
+      })
+      .catch(function (err) {
+        if (!form.isConnected || sequence !== basicProfileSequence || (err && err.name === 'AbortError')) return;
+        var message = err && err.bpxFriendly ? err.message
+          : err && err.name === 'TimeoutError' ? 'The player service took too long to respond. Please try again.'
+          : 'Unable to reach the player service. Please try again.';
+        results.replaceChildren(bpxErrorBox(message));
+        status.className = 'bpx-status is-error'; status.textContent = message;
+      })
+      .then(cleanup, cleanup);
+  });
+  function initializeBasicProfile(container) {
+    var form = container && container.querySelector('[data-basic-profile-form]');
+    if (!form) return;
+    var params = new URLSearchParams(location.search), uids = params.getAll('uid');
+    if (uids.length !== 1 || !/^[0-9]{8,20}$/.test(uids[0])) return;
+    form.querySelector('[name=uid]').value = uids[0];
+    if (form.requestSubmit) form.requestSubmit();
+    else form.dispatchEvent(new window.Event('submit', {bubbles: true, cancelable: true}));
+  }
+  initializeBasicProfile(document);
+
   /* ----- Forms: prevent double submits, show busy state ----- */
   function releaseBusyForm(form) {
     // Clear the guard itself: a failed/offline submit used to re-enable the
@@ -1494,7 +1692,7 @@
   window.addEventListener('pageshow', function (event) { if (event.persisted) releaseAllBusyForms(); });
   document.addEventListener('submit', function (e) {
     var form = e.target;
-    if (form.matches && form.matches('[data-intelligence-form]')) return;
+    if (form.matches && (form.matches('[data-intelligence-form]') || form.matches('[data-basic-profile-form]'))) return;
     if (!form.querySelector || form.hasAttribute('data-busy')) { e.preventDefault(); return; }
     form.setAttribute('data-busy', '');
     var btn = form.querySelector('button:not([type=button]):not(.pw-toggle)');
