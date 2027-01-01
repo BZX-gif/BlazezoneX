@@ -94,7 +94,7 @@ Reproduce the numbers with `npm run bench` (400 users, 150 tournaments, ~10.8k r
 
 ## Quality & deployment
 
-Run `npm run lint` for syntax checks across the server, `lib/`, client script, seeder and tests, and `npm test` for 149 checks across 20 files, including HTTP/SQLite/Postgres (PGlite) integration, end-to-end admin-superset hosting, tournament, career and SquadLink workflows, and browser/server loading-deadline regressions. The redesign was additionally verified in Chromium across 320–1920px with 99 overflow/accessibility audits, real player/organizer/admin workflows, room-secrecy checks, and zero console errors (details in `docs/DESIGN.md`). For durable Vercel deployment, apply the Postgres migration chain through `202612110004_admin_superset.sql` **before** deploying code; see [Supabase deployment](docs/SUPABASE.md) and [delivery notes](docs/DELIVERY.md).
+Run `npm run lint` for syntax checks across the server, `lib/`, client script, seeder and tests, and `npm test` for 122 checks across 19 files, including HTTP/SQLite/Postgres (PGlite) integration, end-to-end admin-superset hosting, tournament, career and SquadLink workflows, and browser/server loading-deadline regressions. The redesign was additionally verified in Chromium across 320–1920px with 99 overflow/accessibility audits, real player/organizer/admin workflows, room-secrecy checks, and zero console errors (details in `docs/DESIGN.md`). For durable Vercel deployment, apply the Postgres migration chain through `202612110004_admin_superset.sql` **before** deploying code; see [Supabase deployment](docs/SUPABASE.md) and [delivery notes](docs/DELIVERY.md).
 
 ## Official In-Game Event Posters
 
@@ -113,24 +113,3 @@ Successful verified responses are cached for five minutes in the warm function i
 **Current provider status and maintenance:** live Phase 1 probes found the primary provider degraded — `/player-info` returned HTTP 502/503 JSON errors (`LOOKUP_INCOMPLETE`, `UPSTREAM_HTTP_ERROR` for guest-auth HTTP 429 or MajorLogin HTTP 503) instead of profiles, and the other documented routes (`/get`, `/checkbanned`) returned 404. Player Intelligence therefore remains intentionally **under maintenance by default** in production entry points (`node server.mjs` and the Vercel handler). `PLAYER_INTELLIGENCE_MAINTENANCE=false` is an optional environment override for verified deployments only; unset or unrecognized values keep maintenance ON. No alternative provider has passed both legal review and live Indian-UID tests, so **no fallback provider is integrated**; upstream outages return `PROVIDER_UNAVAILABLE` or `RATE_LIMITED` and are never reported as `PLAYER_NOT_FOUND` or as an invalid UID.
 
 The published third-party API documentation describes a legacy `AccountInfo` / `AccountName` / `AccountRegion` payload that does not match the observed `basicInfo` response. Normalization is built only from the observed `basicInfo.accountId`, `nickname` and `region` fields; no legacy schema guesses or `AccountID` mappings are used, and UIDs are validated to 5–20 digits. Tests use a sanitized historical fixture and synthetic failure cases — no synthetic data is ever presented as a live result, and no match statistics or rank tier names are inferred. A live lookup and image retrieval from the deployment environment must succeed before maintenance is lifted; see `PLAYER_INTELLIGENCE_AUDIT.md` for the full evidence.
-
-## Basic Player Profile (Free Fire Jornal by Remmi)
-
-`/basic-profile` is a separate, minimal UID lookup (8–20 digit UIDs) built on
-the authorized FreeFireJornal profile-preview workflow: the server first
-calls `POST /api/freefire/profile-preview/bootstrap`, then
-`POST /api/freefire/profile-preview` with the returned short-lived token,
-polling `/api/freefire/profile-preview/status/{id}` when the provider
-responds 202/`pending` and retrying once on HTTP 425. Temporary tokens stay
-server-side and are never exposed to the browser or logs. It supports only
-`playerId`, `nickname`, `region`, `level`, `likes`, `avatarUrl`, `rank`,
-`rankPoints`, `profileUrl` and `updatedAt`, with a premium dark-themed
-profile card, loading skeleton, safe nickname rendering, a same-origin
-validated avatar proxy, and "Free Fire Jornal by Remmi" attribution.
-Advanced Player Intelligence stays in maintenance and is labelled Coming Soon /
-Maintenance on this page; no BR, CS, guild, pet or match statistics are
-claimed. The feature is controlled independently by `BASIC_PROFILE_ENABLED`
-(enabled by default); provider-result caching is opt-in and off by default
-pending explicit provider permission. See
-[Basic Player Profile docs](docs/BASIC_PROFILE.md) for the architecture,
-error mapping and manual deployment verification steps.
