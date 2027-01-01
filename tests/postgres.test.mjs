@@ -196,4 +196,34 @@ test('PostgreSQL migration and server routes under the restricted database role'
  assert.match(await html('/squads?role=IGL&recruiting=1'),/Owner PG Squad/);
  await status(`${ownerSquadPath}/delete`,303,{confirm:'yes'},owner);await status(ownerSquadPath,404);
  await status('/lft',303,{off:'1'},owner);
+
+ // Ban flow end-to-end under Postgres: banned_at must hold a millisecond
+ // timestamp (Date.now() exceeds the int4 range) — with an INTEGER column the
+ // ban transaction dies with "integer out of range", rolls back as a 500 and
+ // no Victor notice is ever stored. SQLite cannot catch this (64-bit ints),
+ // so the ban must be exercised here, against the migrated schema.
+ const stormBefore=await one("SELECT id,captain FROM blazezonex.teams WHERE name='PG Storm'");
+ const thirdUid=await uid('third');
+ await status('/admin/users/ban',303,{handle:'third',confirm:'yes',reason:'PG ban regression'},owner);
+ const bannedRow=await one('SELECT banned,ban_reason,banned_at FROM blazezonex.users WHERE id=$1',[thirdUid]);
+ assert.equal(bannedRow.banned,1,'the account is banned');
+ assert.equal(bannedRow.ban_reason,'PG ban regression');
+ assert.ok(Number(bannedRow.banned_at)>2147483647,'banned_at keeps the full millisecond timestamp');
+ const bannedAtType=await one("SELECT data_type FROM information_schema.columns WHERE table_schema='blazezonex' AND table_name='users' AND column_name='banned_at'");
+ assert.equal(bannedAtType.data_type,'bigint','banned_at is wide enough for millisecond timestamps');
+ assert.equal(await scalar('SELECT count(*) FROM blazezonex.sessions WHERE uid=$1',[thirdUid]),0,'every session revoked');
+ assert.equal(await scalar('SELECT count(*) FROM blazezonex.team_members WHERE uid=$1',[thirdUid]),0,'team seat released');
+ assert.equal(await scalar('SELECT count(*) FROM blazezonex.registrations WHERE uid=$1',[thirdUid]),0,'player slots released');
+ assert.equal((await one('SELECT captain FROM blazezonex.teams WHERE id=$1',[stormBefore.id])).captain,await uid('fourth'),'team captain passes to the remaining member');
+ const notice=(await db.query("SELECT name,handle,reason FROM blazezonex.ban_notices WHERE handle='third'")).rows;
+ assert.equal(notice.length,1,'Victor stores exactly one ban notice');
+ assert.equal(notice[0].reason,'PG ban regression');
+ const feed=JSON.parse(await(await status('/api/ban-notices?after=0',200)).text());
+ assert.equal(feed.enforcer.name,'Victor Kane');
+ assert.equal(feed.notices.length,1,'every screen can read the notice feed');
+ assert.equal(feed.notices[0].handle,'third');
+ assert.ok(feed.notices[0].line.length>2,'the notice carries Victor’s ego line');
+ await status('/admin/users/unban',303,{handle:'third'},owner);
+ const restored=await one('SELECT banned,banned_at FROM blazezonex.users WHERE id=$1',[thirdUid]);
+ assert.deepEqual([restored.banned,restored.banned_at],[0,null],'unban clears the ban stamp');
 });
