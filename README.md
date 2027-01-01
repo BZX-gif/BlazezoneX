@@ -76,6 +76,10 @@ The hosts are alive, not just logos:
 
 Sometimes a host also **asks the visitor to interact** with plain suggestion links (open lobbies, squads, rankings…). Lines welcome and encourage fair play only — they never invent prizes, activity or results, and every number a host quotes (points gap, open seats, poll percentages) comes from the database or stored votes. Covered by `tests/arena-hosts.test.mjs` (22 tests: SSR mapping and seasonal swap, picker kinds and never-repeat rules, guest-vs-signed-in pools, tap/double-tap secrets, bubble goodbye dismissal, chats and the guided tour, the poll end-to-end, streaks, sticker album, idle nudges, event flags, deep links, goal/win reactions, and both JSON endpoints).
 
+## Install the app (PWA)
+
+BlazeZoneX is an installable web app. Signed-in players see a dismissible **Get the app** card: on Android and desktop Chromium it uses the browser's native install prompt; on iPhone/iPad it shows the Share → *Add to Home Screen* steps. Once installed (or after **Not now**, which snoozes for 7 days) the card stays away. The app ships a web manifest (`/manifest.webmanifest`), brand icons under `/icons/`, and an install-only service worker (`/sw.js`). The worker deliberately caches nothing, so personalised pages and joined-only Room credentials are never served stale. This is not a Play Store or App Store build, and it does not send OS push notifications (that would need a push service and subscription storage).
+
 ## Performance
 
 The rendering path is engineered for low-latency serverless + Postgres:
@@ -99,6 +103,8 @@ Run `npm run lint` for syntax checks across the server, `lib/`, client script, s
 The interface carries Paper branding; profile data still comes from an independent, unofficial provider. Paper is not a substitute for the provider or an additional AI processing step in this lookup.
 
 Valid UIDs shown on public profiles, the SquadLink free-agent board and organizer review cards link to `/intelligence?uid=…`; opening a link automatically starts the lookup when JavaScript is enabled. Player and captain UIDs returned in the results are also links; guild IDs are not player UIDs. Existing nonnumeric or overlong profile values remain visible as text and cannot be looked up.
+
+Before turning the gate off on a deployment, run `npm run smoke:intelligence -- <UID>` from an environment with egress to the provider. It performs one authorized lookup, verifies identity and region, checks the avatar image, prints redacted JSON and exits 0 only when both verify. It is opt-in and not part of `npm test`.
 
 `/intelligence` accepts an Indian Free Fire UID and calls the unofficial, no-key `GET https://api2.nftoken.info/player-info?uid=…` **server-side**. The backend requires `basicInfo.accountId` to match the requested UID and `basicInfo.region` to be `IND`; mismatched or incomplete profiles are rejected. Account, rank, guild, guild-captain, profile/equipment, pet, social, credit and media fields are shown only when returned. Rank fields are raw source values, not inferred tier names. No match statistics are calculated. Captains are presented separately from the searched player. Recognized account creation and last-login Unix timestamps are displayed in the visitor’s local time zone; unrecognized values remain unchanged. For avatar and banner paths matching the supplied response format, the backend fetches WebP bytes only from the fixed provider host and serves them from a same-origin endpoint. The path must match the requested UID; other media references remain text.
 

@@ -1751,3 +1751,63 @@
  document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible')check();});
  if(window.requestIdleCallback)window.requestIdleCallback(preloadVictor,{timeout:4000});else setTimeout(preloadVictor,2500);
 })();
+
+// Install-the-app prompt for signed-in players (see appInstallCard in server.mjs).
+// Uses the browser's native install prompt when it is offered (Chromium on
+// Android/desktop); on iPhone/iPad it shows Add-to-Home-Screen steps instead.
+(function () {
+ if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function () {
+   navigator.serviceWorker.register('/sw.js').catch(function () {});
+  });
+ }
+ var card = document.querySelector('[data-app-install]');
+ if (!card) return;
+ var KEY = 'bzx-app-install-snoozed-until', SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;
+ var standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+ if (standalone) return;
+ var snoozed = 0;
+ try { snoozed = Number(window.localStorage.getItem(KEY)) || 0; } catch (e) {}
+ if (snoozed > Date.now()) return;
+
+ var goBtn = card.querySelector('[data-install-go]');
+ var laterBtn = card.querySelector('[data-install-later]');
+ var hint = card.querySelector('[data-install-hint]');
+ var iosText = card.querySelector('[data-install-ios]');
+ var deferred = null;
+ var ios = /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.MSStream;
+ if (ios) { iosText.hidden = false; hint.hidden = true; }
+
+ function hide() { card.hidden = true; }
+ function snooze() {
+  try { window.localStorage.setItem(KEY, String(Date.now() + SNOOZE_MS)); } catch (e) {}
+  hide();
+ }
+
+ window.addEventListener('beforeinstallprompt', function (event) {
+  event.preventDefault();
+  deferred = event;
+  goBtn.hidden = false;
+  hint.hidden = true;
+ });
+ window.addEventListener('appinstalled', function () {
+  deferred = null;
+  snooze();
+ });
+
+ goBtn.addEventListener('click', function () {
+  if (!deferred) return;
+  var prompt = deferred;
+  deferred = null;
+  goBtn.hidden = true;
+  prompt.prompt();
+  prompt.userChoice.then(function (choice) {
+   if (choice && choice.outcome === 'accepted') snooze();
+   else { hint.hidden = false; }
+  }).catch(function () {});
+ });
+ laterBtn.addEventListener('click', snooze);
+
+ // Give the page a moment to settle before asking, so it is a prompt, not a popup.
+ setTimeout(function () { card.hidden = false; }, 3000);
+})();
