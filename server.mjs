@@ -141,6 +141,12 @@ const featureVisual=kind=>{
  };
  return `<svg class="feature-visual" viewBox="0 0 160 120" fill="none" aria-hidden="true"><g stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${shapes[kind]||shapes.tournaments}</g></svg>`;
 };
+// Signed-in players get a dismissible "install the app" card. It stays hidden
+// until public/app.js decides to show it (not installed, not snoozed).
+function appInstallCard(){
+ return `<aside class="app-install" data-app-install hidden aria-labelledby="app-install-title"><img src="/icons/icon-192.png?v=${version('icons/icon-192.png')}" width="48" height="48" alt=""><div><p class="eyebrow">Get the app</p><h2 id="app-install-title">Take BlazeZoneX everywhere</h2><p>Add it to your home screen for one-tap access to your dashboard, joined lobbies and squads.</p><p data-install-hint>Open your browser menu and choose “Install app” or “Add to Home Screen”.</p><p class="app-install-ios" data-install-ios hidden>On iPhone: tap Share, then “Add to Home Screen”.</p></div><div class="app-install-actions"><button type="button" class="button" data-install-go hidden>Install app</button><button type="button" class="button ghost" data-install-later>Not now</button></div></aside>`;
+}
+
 function layout(path,u,body,{baseUrl,metaTitle='',metaDesc='',metaImage='',metaAlt='',metaType='website',metaImageWidth=1200,metaImageHeight=630}){
  const shareImage=esc(metaImage?`${baseUrl}${metaImage}`:`${baseUrl}/blazezonex-share.jpg?v=${version('blazezonex-share.jpg')}`);
  const shareAlt=metaAlt||'BlazeZoneX — Feel the fire. Own the zone. Three esports players stand in front of a glowing violet and cyan X.';
@@ -174,6 +180,10 @@ function layout(path,u,body,{baseUrl,metaTitle='',metaDesc='',metaImage='',metaA
 <meta name="twitter:image:alt" content="${esc(shareAlt)}">
 <title>${esc(title)}</title>
 <link rel="icon" href="/favicon.svg?v=${version('favicon.svg')}" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest?v=${version('manifest.webmanifest')}">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=${version('icons/apple-touch-icon.png')}">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="BlazeZoneX">
 <link rel="preload" href="/fonts/space-grotesk-var.woff2?v=${version('fonts/space-grotesk-var.woff2')}" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/inter-var.woff2?v=${version('fonts/inter-var.woff2')}" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css?v=${version('style.css')}">
@@ -205,6 +215,7 @@ function layout(path,u,body,{baseUrl,metaTitle='',metaDesc='',metaImage='',metaA
  <div class="footer-wordmark" aria-hidden="true">BLAZEZONE<span>X</span></div>
  <div class="footer-base"><span>© ${new Date().getFullYear()} BlazeZoneX · Made for India’s boldest</span><span>Independent gaming community · Not affiliated with Garena</span></div>
 </footer>
+${u&&!path.startsWith('/admin')?appInstallCard():''}
 ${arenaHostMarkup({path,userName:u?u.name:'',esc,version})}
 </body>
 </html>`;
@@ -328,7 +339,7 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
   const go=(url,cookie)=>{res.writeHead(303,{Location:url,...(cookie?{'Set-Cookie':cookie}:{})});res.end();};
   const secure=origin.startsWith('https:')||req.headers['x-forwarded-proto']==='https';
   const cookie=(value,max)=>`bzx=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${max}${secure?'; Secure':''}`;
-  res.setHeader('Content-Security-Policy',"default-src 'none'; img-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; script-src 'self'; frame-ancestors "+(origin?"'none'":'*'));if(origin.startsWith('https:'))res.setHeader('Strict-Transport-Security','max-age=31536000');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');
+  res.setHeader('Content-Security-Policy',"default-src 'none'; img-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; manifest-src 'self'; script-src 'self'; frame-ancestors "+(origin?"'none'":'*'));if(origin.startsWith('https:'))res.setHeader('Strict-Transport-Security','max-age=31536000');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');
   try{
    const url=new URL(req.url,'http://local');path=url.pathname;const [,page,key,sub]=path.split('/');
    if((req.method==='GET'||req.method==='HEAD')&&assetBodies.has(path)){
