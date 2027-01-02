@@ -1347,21 +1347,75 @@
     });
     return result;
   }
-  function intelCompetitive(parent, basic) {
+  // Provider block names are used verbatim; these labels only translate them for
+  // display. Unknown keys fall back to intelLabel, and no value is recalculated.
+  var INTEL_STAT_LABELS = {
+    gamesplayed: 'Games played', wins: 'Wins', kills: 'Kills', deaths: 'Deaths',
+    topntimes: 'Top N finishes', distancetravelled: 'Distance travelled',
+    survivaltime: 'Survival time', highestkills: 'Highest kills', damage: 'Damage',
+    roadkills: 'Road kills', headshots: 'Headshots', headshotkills: 'Headshot kills',
+    pickups: 'Pickups', revives: 'Revives', knockdown: 'Knockdowns'
+  };
+  var INTEL_STATS_MODES = {
+    solostats: {mode: 'Battle Royale', label: 'Solo'},
+    duostats: {mode: 'Battle Royale', label: 'Duo'},
+    quadstats: {mode: 'Battle Royale', label: 'Squad'},
+    csstats: {mode: 'Clash Squad', label: 'Ranked'}
+  };
+  var INTEL_STAT_ORDER = ['gamesplayed', 'wins', 'kills'];
+  function intelStatLabel(key) { return INTEL_STAT_LABELS[key] || intelLabel(key); }
+  function intelStatPairs(block) {
+    var pairs = [];
+    INTEL_STAT_ORDER.forEach(function (key) {
+      if (typeof block[key] === 'number') pairs.push([intelStatLabel(key), block[key]]);
+    });
+    Object.keys(block).forEach(function (key) {
+      if (key === 'detailedstats' || INTEL_STAT_ORDER.indexOf(key) >= 0) return;
+      if (typeof block[key] === 'number') pairs.push([intelStatLabel(key), block[key]]);
+    });
+    var detail = block.detailedstats;
+    if (detail && typeof detail === 'object' && !Array.isArray(detail)) {
+      Object.keys(detail).forEach(function (key) {
+        if (typeof detail[key] === 'number') pairs.push([intelStatLabel(key), detail[key]]);
+      });
+    }
+    return pairs;
+  }
+  function intelMatchBlock(label, block) {
+    var pairs = intelStatPairs(block);
+    if (!pairs.length) return null;
+    var wrap = intelNode('div', 'intel-match');
+    wrap.appendChild(intelNode('p', 'intel-match-title', label));
+    var list = intelNode('dl', 'intel-match-list');
+    pairs.forEach(function (pair) {
+      var row = intelNode('div');
+      row.appendChild(intelNode('dt', '', pair[0]));
+      row.appendChild(intelNode('dd', '', pair[1]));
+      list.appendChild(row);
+    });
+    wrap.appendChild(list);
+    return wrap;
+  }
+  function intelCompetitive(parent, basic, matchStats) {
     var modes = [
       ['Battle Royale', intelSelect(basic, [['rank','Rank code'],['maxRank','Maximum rank code'],['rankingPoints','Rank points']])],
       ['Clash Squad', intelSelect(basic, [['csRank','Rank code'],['csMaxRank','Maximum rank code'],['csRankingPoints','Rank points']])]
     ].filter(function (item) { return intelEntries(item[1], '', 0).length; });
-    if (!modes.length) return;
+    var stats = matchStats && typeof matchStats === 'object' && !Array.isArray(matchStats) ? matchStats : {};
+    var blocks = Object.keys(stats).filter(function (key) { return INTEL_STATS_MODES[key] && stats[key] && typeof stats[key] === 'object'; });
+    if (!modes.length && !blocks.length) return;
     var section = intelNode('section', 'intel-section');
     var heading = intelNode('div', 'intel-section-head');
     var title = intelNode('div');
     title.appendChild(intelNode('p', 'intel-index', '03 / COMPETITIVE'));
     title.appendChild(intelNode('h2', '', 'Rank intelligence'));
     heading.appendChild(title);
-    heading.appendChild(intelNode('p', 'intel-section-note', 'Rank codes and points as returned · tier names are not inferred'));
+    heading.appendChild(intelNode('p', 'intel-section-note', blocks.length
+      ? 'Rank codes and points as returned · match statistics from the provider · no ratio or tier is calculated'
+      : 'Rank codes and points as returned · tier names are not inferred'));
     section.appendChild(heading);
     var cards = intelNode('div', 'intel-rank-cards');
+    var cardByMode = {};
     modes.forEach(function (mode) {
       var card = intelNode('article', 'intel-rank-card');
       card.appendChild(intelNode('p', 'intel-index', 'COMPETITIVE / ' + mode[0].toUpperCase()));
@@ -1370,7 +1424,24 @@
       intelEntries(mode[1], '', 0).forEach(function (pair) {
         var row = intelNode('div'); row.appendChild(intelNode('dt', '', pair[0])); row.appendChild(intelNode('dd', '', pair[1])); list.appendChild(row);
       });
-      card.appendChild(list); cards.appendChild(card);
+      card.appendChild(list); cards.appendChild(card); cardByMode[mode[0]] = card;
+    });
+    // A card also exists for a mode that only returned statistics, so no returned
+    // data is hidden and no empty card is ever drawn.
+    ['Battle Royale', 'Clash Squad'].forEach(function (modeName) {
+      var modeBlocks = blocks.filter(function (key) { return INTEL_STATS_MODES[key].mode === modeName; });
+      if (!modeBlocks.length) return;
+      var owner = cardByMode[modeName];
+      if (!owner) {
+        owner = intelNode('article', 'intel-rank-card');
+        owner.appendChild(intelNode('p', 'intel-index', 'COMPETITIVE / ' + modeName.toUpperCase()));
+        owner.appendChild(intelNode('h3', '', modeName));
+        cards.appendChild(owner); cardByMode[modeName] = owner;
+      }
+      modeBlocks.forEach(function (key) {
+        var block = intelMatchBlock(INTEL_STATS_MODES[key].label, stats[key]);
+        if (block) owner.appendChild(block);
+      });
     });
     section.appendChild(cards); parent.appendChild(section);
   }
@@ -1403,7 +1474,7 @@
     parent.appendChild(profile);
     var overview = intelSelect(basic, [['level','Level'],['liked','Likes'],['exp','Experience'],['seasonId','Season ID']]);
     intelSection(parent, '02 / OVERVIEW', 'Player overview', 'Account values returned by the source', overview);
-    intelCompetitive(parent, basic);
+    intelCompetitive(parent, basic, payload.matchStats);
     var account = {};
     var featured = ['nickname','accountId','region','level','liked','exp','seasonId','rank','maxRank','rankingPoints','csRank','csMaxRank','csRankingPoints'];
     Object.keys(basic).forEach(function (key) { if (featured.indexOf(key) < 0) account[key] = basic[key]; });
@@ -1420,7 +1491,11 @@
     intelSection(parent, '12 / CREDIT', 'Credit score', 'Values returned by the source', data.creditScoreInfo);
     intelSection(parent, '13 / MEDIA', 'Profile media', 'Source references where available', data.mediaInfo);
     intelSection(parent, '14 / ADDITIONAL', 'Additional information', 'Values returned by the source', data.diamondCostRes);
-    var note = intelNode('p', 'intel-result-note', 'Match, win, kill and headshot statistics are not provided by this source response and are not estimated.');
+    var hasStats = payload.matchStats && typeof payload.matchStats === 'object' &&
+      Object.keys(payload.matchStats).some(function (key) { return INTEL_STATS_MODES[key] && typeof payload.matchStats[key] === 'object'; });
+    var note = intelNode('p', 'intel-result-note', hasStats
+      ? 'Match statistics are returned by the provider for Battle Royale solo, duo and squad, and for Clash Squad ranked where available. Values are shown exactly as returned; no ratio, rate or tier is calculated.'
+      : 'Match, win, kill and headshot statistics were not returned for this player and are not estimated.');
     parent.appendChild(note);
   }
   document.addEventListener('submit', function (e) {
