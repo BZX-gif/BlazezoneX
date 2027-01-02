@@ -403,6 +403,43 @@ def make_big_stamp():
 BIG_STAMP = make_big_stamp()
 
 # ---------------------------------------------------------------- subtitles
+
+_WORD_T_CACHE = None
+def _word_times_all():
+    """Per-word reveal times from each voice file's speech-energy curve:
+    a word appears when cumulative spoken time reaches its share, so pauses
+    (digit recitation, dramatic beats) hold the subtitle instead of drifting."""
+    global _WORD_T_CACHE
+    if _WORD_T_CACHE is not None:
+        return _WORD_T_CACHE
+    out = {}
+    for ln in LINES:
+        try:
+            a, sr = _load_wav(os.path.join(VOICES48, ln["wav"]))
+            mono = a.mean(axis=1) if a.ndim > 1 else a
+            hop = int(sr * 0.02); win = int(sr * 0.03)
+            n = max(1, len(mono) // hop)
+            env = np.array([np.sqrt((mono[i*hop:i*hop+win]**2).mean())
+                            for i in range(n)], dtype=np.float64)
+            thr = max(0.15 * float(np.percentile(env, 95)), 0.004)
+            S = np.cumsum(env > thr) * (hop / sr)
+            total = float(S[-1]) if len(S) else 0.0
+            if total <= 0.2:
+                out[ln["id"]] = []
+                continue
+            words = ln["sub"].split()
+            lens = np.array([len(w) + 1 for w in words], dtype=np.float64)
+            fstart = (np.cumsum(lens) - lens) / lens.sum()
+            wt = []
+            for f0 in fstart:
+                idx = int(np.searchsorted(S, f0 * total))
+                wt.append(ln["start"] + min(idx * hop / sr, ln["dur"]))
+            out[ln["id"]] = wt
+        except Exception:
+            out[ln["id"]] = []
+    _WORD_T_CACHE = out
+    return out
+
 def draw_subtitle(frame, t):
     ln = active_line(t)
     if ln is None: return
@@ -412,7 +449,11 @@ def draw_subtitle(frame, t):
     alpha = min(a_in, a_out)
     if alpha <= 0.01: return
     words = ln["sub"].split()
-    shown = max(1, int(len(words) * clamp01(p * 1.12)))
+    wt = _word_times_all().get(ln["id"])
+    if wt and len(wt) == len(words):
+        shown = max(1, min(len(words), sum(1 for x in wt if x <= t)))
+    else:
+        shown = max(1, int(len(words) * clamp01(p * 1.12)))
     text = " ".join(words[:shown])
     f = F('ExtraBold', 52)
     tmp = ImageDraw.Draw(Image.new("RGBA", (8, 8)))
