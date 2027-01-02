@@ -29,3 +29,18 @@ Kaun sahi tha — Victor ya Maya? Comment mein batao 👇🔥
 - **Pin comment:** "Apna UID comment karo, stats check karke bataunga 😎" — engagement aur comments badhenge.
 - Reel title pehle 5 seconds mein samajh aana chahiye: fight + "ye UID pura noob hai" — hook strong hai.
 - Bio link mein `blazezonex.vercel.app/intelligence` rakho taaki description ka CTA convert kare.
+
+## Description — English (copy-paste ready)
+
+Victor vs Maya — they were fighting over UID 4582546969 😱
+Then Paper stepped in: "Enough. BlazeZoneX Intelligence. One UID, every stat. No arguing."
+
+One scan and the full profile opened:
+❤️ 84,210 Likes
+🏆 Rank 322 · 4,040 Points
+🎖️ Level 68 · Guild: BlazeZoneX Elite
+
+Now you can check any player's stats too — just enter the UID and the profile is right there. No login, no hassle. 👇
+🔗 Link in bio
+
+Who was right — Victor or Maya? Tell us in the comments 👇🔥
