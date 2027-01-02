@@ -5,91 +5,91 @@
    "speaker": "maya",
    "sub": "Victor, that UID is a total noob. I've seen his lobby stats myself!",
    "start": 0.4,
-   "dur": 4.273,
+   "dur": 4.565,
    "wav": "L1.wav"
   },
   {
    "id": "L2",
    "speaker": "victor",
    "sub": "You have seen nothing, Maya. That player is a certified legend.",
-   "start": 4.923,
-   "dur": 3.934,
+   "start": 5.215,
+   "dur": 3.904,
    "wav": "L2.wav"
   },
   {
    "id": "L3",
    "speaker": "maya",
    "sub": "Legend? He gets knocked in the first lobby, every single time!",
-   "start": 9.107,
-   "dur": 3.531,
+   "start": 9.369,
+   "dur": 3.797,
    "wav": "L3.wav"
   },
   {
    "id": "L4",
    "speaker": "victor",
    "sub": "Big talk. Then scan him. Show everyone. Right now!",
-   "start": 12.888,
-   "dur": 3.979,
+   "start": 13.416,
+   "dur": 3.307,
    "wav": "L4.wav"
   },
   {
    "id": "L5",
    "speaker": "maya",
    "sub": "Fine! 4582546969 \u2014 scan it. I dare you!",
-   "start": 17.117,
-   "dur": 3.617,
+   "start": 16.973,
+   "dur": 5.077,
    "wav": "L5.wav"
   },
   {
    "id": "L6",
    "speaker": "paper",
    "sub": "Enough. BlazeZoneX Intelligence \u2014 one UID, every stat. No arguing.",
-   "start": 20.984,
-   "dur": 5.614,
+   "start": 22.3,
+   "dur": 4.416,
    "wav": "L6.wav"
   },
   {
    "id": "L7",
    "speaker": "maya",
    "sub": "Wait... 84,210 likes?! And 4,040 rank points?!",
-   "start": 32.084,
-   "dur": 3.888,
+   "start": 33.4,
+   "dur": 5.568,
    "wav": "L7.wav"
   },
   {
    "id": "L8",
    "speaker": "victor",
    "sub": "Told you, Maya. Certified legend.",
-   "start": 36.272,
-   "dur": 2.786,
+   "start": 39.268,
+   "dur": 2.389,
    "wav": "L8.wav"
   },
   {
    "id": "L9",
    "speaker": "maya",
    "sub": "Okay... that profile is actually insane.",
-   "start": 44.384,
-   "dur": 2.528,
+   "start": 45.7,
+   "dur": 2.688,
    "wav": "L9.wav"
   },
   {
    "id": "L10",
    "speaker": "victor",
    "sub": "BlazeZoneX Intelligence. It never lies.",
-   "start": 47.212,
-   "dur": 2.994,
+   "start": 48.688,
+   "dur": 3.221,
    "wav": "L10.wav"
   }
  ],
- "PAPER_T": 20.834,
- "PANEL_T": 22.884,
- "TYPE_T0": 24.384,
- "CLICK_T": 28.884,
- "MUS_IN": 23.884,
+ "PAPER_T": 22.15,
+ "PANEL_T": 24.2,
+ "TYPE_T0": 25.7,
+ "CLICK_T": 30.2,
+ "MUS_IN": 25.2,
  "DROP_SONG": 53.75,
- "SEG_START": 24.866,
- "FINALE_T": 42.884,
- "SLATE_T": 51.306,
- "STAMP_T": 41.284,
- "TOTAL": 56
+ "SEG_START": 23.55,
+ "FINALE_T": 44.2,
+ "SLATE_T": 53.009,
+ "STAMP_T": 42.6,
+ "TOTAL": 58.0
 }
