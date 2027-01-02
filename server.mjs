@@ -237,7 +237,7 @@ export function parseEnableFlag(value){
  if(typeof value!=='boolean'&&typeof value!=='string')return false;
  return ['1','true','yes','on'].includes(String(value).trim().toLowerCase());
 }
-export function createApp(file=':memory:', origin='', {readOnly=false,pool,adminEmail=process.env.ADMIN_EMAIL||'',anonTtl=5000,freeFireFetch=fetch,requestTimeoutMs=Number(process.env.REQUEST_TIMEOUT_MS)||15000,intelligenceMaintenance=false,siambhauEnabled=false,siambhauMapping=SIAMBHAU_PROFILE_MAPPING}={}){
+export function createApp(file=':memory:', origin='', {readOnly=false,pool,adminEmail=process.env.ADMIN_EMAIL||'',anonTtl=5000,freeFireFetch=fetch,requestTimeoutMs=Number(process.env.REQUEST_TIMEOUT_MS)||15000,intelligenceMaintenance=false,siambhauEnabled=false,siambhauMapping=SIAMBHAU_PROFILE_MAPPING,siambhauStats=true}={}){
  const requestTimeout=Number.isFinite(Number(requestTimeoutMs))&&Number(requestTimeoutMs)>0?Number(requestTimeoutMs):15000;
  // Use a trusted public origin for cached share previews and calendar links, never the request Host.
  const baseUrl=origin?new URL(origin).origin:'https://blazezonex.vercel.app';
@@ -312,7 +312,7 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
  // adapter becomes the source; the nftoken provider code is left in place.
  const SIAMBHAU_ENABLED=Boolean(siambhauEnabled);
  const lookupFreeFire=createFreeFireService({fetchImpl:freeFireFetch});
- const lookupSiambhau=createSiambhauService({fetchImpl:freeFireFetch,mapping:siambhauMapping});
+ const lookupSiambhau=createSiambhauService({fetchImpl:freeFireFetch,mapping:siambhauMapping,includeStats:siambhauStats});
  const lookupPlayer=SIAMBHAU_ENABLED?(uid=>lookupSiambhau(uid)):(uid=>lookupFreeFire(uid));
  const lookupPlayerImage=createFreeFireImageService({fetchImpl:freeFireFetch});
  const intelligenceRates=new Map();
@@ -1292,7 +1292,11 @@ function configuredApp(){
  const origin=process.env.APP_ORIGIN||'';
  const pool=process.env.DATABASE_URL?deploymentPool(process.env.DATABASE_URL,process.env.DATABASE_CA_CERT):undefined;
  if(pool&&onVercel&&(!origin.startsWith('https://')||new URL(origin).origin!==origin))throw new Error('Set APP_ORIGIN to the exact deployment HTTPS origin.');
- return createApp(onVercel?':memory:':(process.env.DB_PATH||'blazezonex.sqlite'),origin,{pool,readOnly:onVercel&&!pool,adminEmail:process.env.ADMIN_EMAIL||'',intelligenceMaintenance:parseMaintenanceFlag(process.env.PLAYER_INTELLIGENCE_MAINTENANCE),siambhauEnabled:parseEnableFlag(process.env.SIAMBHAU_PROVIDER_ENABLED)});
+ return createApp(onVercel?':memory:':(process.env.DB_PATH||'blazezonex.sqlite'),origin,{pool,readOnly:onVercel&&!pool,adminEmail:process.env.ADMIN_EMAIL||'',intelligenceMaintenance:parseMaintenanceFlag(process.env.PLAYER_INTELLIGENCE_MAINTENANCE),siambhauEnabled:parseEnableFlag(process.env.SIAMBHAU_PROVIDER_ENABLED),
+  // Statistics default ON (they are what players actually want to see) but are
+  // optional: a stats failure never affects the profile, and this flag turns the
+  // extra provider calls off for cost or rate-limit reasons.
+  siambhauStats:parseMaintenanceFlag(process.env.SIAMBHAU_STATS_ENABLED)});
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){const {server}=configuredApp();server.listen(Number(process.env.PORT||3000),'0.0.0.0',()=>console.log('BlazeZoneX ready'));}
 

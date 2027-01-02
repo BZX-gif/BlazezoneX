@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {once} from 'node:events';
 import {createApp} from '../server.mjs';
 import {
- fetchProfile, fetchStats, createService, normalizeProfile, describeShape, probeProfileShape, apiKeyFromEnv, validateUid, validateRegion, SIAMBHAU_PROFILE_MAPPING,
+ fetchProfile, fetchStats, createService, normalizeProfile, normalizeMatchStats, fetchMatchStats, describeShape, probeProfileShape, apiKeyFromEnv, validateUid, validateRegion, SIAMBHAU_PROFILE_MAPPING,
  validateStatsOptions, httpStatusFor, EMPTY_MAPPING, SiambhauApiError,
  PROVIDER_UNAVAILABLE, RATE_LIMITED, INVALID_UID, TIMEOUT, MALFORMED_RESPONSE, INVALID_REGION, INVALID_PARAM,
  MISSING_API_KEY, PROVIDER_AUTH_FAILED, PROVIDER_BLOCKED, ENDPOINT_NOT_FOUND, IDENTITY_MISMATCH, REGION_MISMATCH,
@@ -311,7 +311,7 @@ test('describeShape reports structure only and redacts credential-like keys', ()
 test('service coalesces concurrent lookups, caches briefly and never serves stale data', async () => {
  let calls = 0, now = 1000, fail = false;
  const service = createService({
-  env: ENV, mapping: MAPPING, clock: () => now, ttlMs: 100,
+  env: ENV, mapping: MAPPING, clock: () => now, ttlMs: 100, includeStats: false,
   fetchImpl: async () => { calls++; await new Promise(r => setTimeout(r, 5)); if (fail) throw new Error('offline'); return json(profileBody); }
  });
  const [a, b] = await Promise.all([service(UID), service(UID)]);
@@ -400,6 +400,15 @@ test('the wired app serves a verified profile end to end without leaking the key
    // The key travels server-side only; the browser request never carries it.
    assert.equal(url.searchParams.get('key'), FAKE_KEY);
    assert.equal(options.redirect, 'error');
+   if (url.pathname === '/freefireinfo/stats') {
+    // Blocks for the requested UID are served; one foreign block proves the
+    // identity guard also holds on the HTTP path.
+    const requested = url.searchParams.get('uid');
+    return json({success: true, stats: {
+     solostats: {accountid: requested, gamesplayed: 120, wins: 18, kills: 305, detailedstats: {deaths: 96, headshotkills: 77}},
+     csstats: {accountid: '999999999', gamesplayed: 500, wins: 99, kills: 999, detailedstats: {deaths: 1}}
+    }});
+   }
    return json(liveShapeFixture);
   }
  });
@@ -421,4 +430,110 @@ test('the wired app serves a verified profile end to end without leaking the key
  assert.equal(body.profile.basicInfo.nickname, 'Synthetic player');
  assert.equal(body.profile.Owner, undefined);
  assert.equal(body.provider, 'siambhau');
+ // Match statistics ride along inside the same cached payload.
+ assert.equal(body.matchStats.solostats.gamesplayed, 120);
+ assert.equal(body.matchStats.solostats.detailedstats.headshotkills, 77);
+ assert.equal(body.matchStats.csstats, undefined);
+});
+
+// Shape observed live on 2027-01-02: stats.solostats / duostats / quadstats with
+// per-mode totals plus a detailedstats block; csstats from the Clash Squad call.
+const statsBody = {
+ success: true, uid: UID, region: 'IND', gamemode: 'br', matchmode: 'RANKED',
+ stats: {
+  solostats: {accountid: UID, gamesplayed: 120, wins: 18, kills: 305,
+   detailedstats: {deaths: 96, topntimes: 41, headshots: 132, headshotkills: 77, highestkills: 9, damage: 41200, pickups: 512}},
+  duostats: {accountid: UID, gamesplayed: 40, wins: 7, kills: 91, detailedstats: {deaths: 33, revives: 12}},
+  quadstats: {accountid: UID, gamesplayed: 25, wins: 4, kills: 60, detailedstats: {deaths: 21, knockdown: 30}},
+  // A block for a different account must never be forwarded.
+  csstats: {accountid: '999999999', gamesplayed: 500, wins: 99, kills: 999, detailedstats: {deaths: 1}}
+ },
+ Owner: {Owner: 'provider-watermark', Telegram: 'provider-watermark'}
+};
+
+test('match statistics keep the provider block names, numbers only, and drop foreign blocks', () => {
+ const stats = normalizeMatchStats(statsBody, UID);
+ assert.deepEqual(Object.keys(stats).sort(), ['duostats', 'quadstats', 'solostats']);
+ assert.equal(stats.solostats.gamesplayed, 120);
+ assert.equal(stats.solostats.wins, 18);
+ assert.equal(stats.solostats.kills, 305);
+ assert.equal(stats.solostats.detailedstats.headshotkills, 77);
+ assert.equal(stats.duostats.detailedstats.revives, 12);
+ assert.equal(stats.csstats, undefined, 'a block for another account id is dropped');
+ assert.equal(stats.Owner, undefined, 'the provider watermark is never treated as statistics');
+ assert.equal(Object.isFrozen(stats), true);
+ // No statistics for this player is a normal, empty answer — not an error.
+ assert.equal(normalizeMatchStats({success: true, stats: {}}, UID), null);
+ assert.equal(normalizeMatchStats({success: true}, UID), null);
+ assert.equal(normalizeMatchStats({stats: {solostats: {accountid: UID, detailedstats: {}}}}, UID), null);
+ // Provider error envelopes and malformed payloads are still classified.
+ assert.throws(() => normalizeMatchStats({error: 'failed'}, UID), {code: PROVIDER_UNAVAILABLE});
+ assert.throws(() => normalizeMatchStats([], UID), {code: MALFORMED_RESPONSE});
+ assert.throws(() => normalizeMatchStats(statsBody, '1234'), {code: INVALID_UID});
+});
+
+test('the stats fetcher uses only documented calls and survives a partial failure', async () => {
+ const calls = [];
+ const fetchImpl = async url => {
+  calls.push(Object.fromEntries(url.searchParams));
+  const cs = url.searchParams.get('gamemode') === 'cs';
+  return json(cs ? {stats: {csstats: {accountid: UID, detailedstats: {kills: 12, headshotkills: 4}}}} : statsBody);
+ };
+ const stats = await fetchMatchStats(UID, {fetchImpl, env: ENV});
+ assert.equal(calls.length, 2, 'exactly the two documented calls');
+ assert.deepEqual(calls.map(c => c.gamemode || 'default').sort(), ['cs', 'default']);
+ for (const params of calls) {
+  assert.equal(params.uid, UID);
+  assert.equal(params.region, 'IND');
+  assert.equal(params.key, FAKE_KEY);
+  if (params.gamemode) assert.equal(params.matchmode, 'RANKED', 'the documented ranked combination only');
+ }
+ assert.equal(stats.solostats.kills, 305);
+ assert.equal(stats.csstats.detailedstats.kills, 12);
+ // One failing call must not discard the other.
+ const partial = await fetchMatchStats(UID, {fetchImpl: async url => {
+  if (url.searchParams.get('gamemode') === 'cs') throw new TypeError('offline');
+  return json(statsBody);
+ }, env: ENV});
+ assert.equal(partial.solostats.gamesplayed, 120);
+ assert.equal(partial.csstats, undefined);
+ // Both failing, no data, or no key: null or a classified error, never a crash.
+ assert.equal(await fetchMatchStats(UID, {fetchImpl: async () => json({success: true, stats: {}}), env: ENV}), null);
+ await rejectsCode(fetchMatchStats(UID, {fetchImpl: async () => json(statsBody), env: {}}), MISSING_API_KEY);
+ await rejectsCode(fetchMatchStats('1234', {fetchImpl: async () => json(statsBody), env: ENV}), INVALID_UID);
+ await rejectsCode(fetchMatchStats(UID, {fetchImpl: async () => json(statsBody), env: ENV, region: 'BD'}), REGION_MISMATCH);
+ const quiet = await fetchMatchStats(UID, {fetchImpl: async () => { throw new TypeError('offline'); }, env: ENV});
+ assert.equal(quiet, null, 'a total stats outage is silently absent, not an error');
+});
+
+test('a stats outage never breaks the profile, and stats are cached with it', async () => {
+ let profileCalls = 0, statsCalls = 0, statsFail = true, now = 1000;
+ const service = createService({
+  env: ENV, mapping: MAPPING, clock: () => now, ttlMs: 100, includeStats: true,
+  fetchImpl: async url => {
+   if (url.pathname === '/freefireinfo/stats') { statsCalls++; if (statsFail) throw new TypeError('offline'); return json(statsBody); }
+   profileCalls++;
+   return json(profileBody);
+  }
+ });
+ const withoutStats = await service(UID);
+ assert.equal(withoutStats.profile.basicInfo.accountId, UID, 'the profile still works');
+ assert.equal(withoutStats.matchStats, null);
+ statsFail = false;
+ now += 101;
+ const withStats = await service(UID);
+ assert.equal(withStats.matchStats.solostats.gamesplayed, 120);
+ const cached = await service(UID);
+ assert.equal(cached.cached, true);
+ assert.equal(cached.matchStats.solostats.gamesplayed, 120, 'the cached entry carries the statistics');
+ assert.equal(profileCalls, 2, 'stats and profile share one cached entry');
+ // Turning statistics off issues no stats request at all.
+ let statsOffCalls = 0;
+ const noStatsService = createService({env: ENV, mapping: MAPPING, includeStats: false, fetchImpl: async url => {
+  if (url.pathname === '/freefireinfo/stats') { statsOffCalls++; return json(statsBody); }
+  return json(profileBody);
+ }});
+ const bare = await noStatsService(UID);
+ assert.equal(bare.matchStats, null);
+ assert.equal(statsOffCalls, 0, 'the flag removes the extra provider calls entirely');
 });

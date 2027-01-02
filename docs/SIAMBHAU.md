@@ -35,11 +35,23 @@
 | `…&gamemode=br&matchmode=RANKED` | Works; for this UID the ranked blocks came back with empty `detailedstats`. |
 | `…&gamemode=cs&matchmode=RANKED` | Works; returns `stats.csstats` (empty detail for this UID). |
 
-Only the three documented parameter combinations are supported; any other
+Only documented parameter combinations are supported; any other
 `gamemode`/`matchmode` value is refused locally with `INVALID_PARAM` and never
-forwarded. **Stats are transported but not rendered**: wiring them into the page
-would double provider calls per lookup, and provider rate limits are unpublished.
-Parsing them into a new UI section is a deliberate next step, not an assumption.
+forwarded.
+
+**Statistics are now shown.** Two documented calls run in parallel with the
+profile — the default call (Battle Royale solo/duo/squad with full detail) and
+Clash Squad ranked — and their blocks are cached in the same entry as the profile.
+Live example for UID `2808126484`: solo 1,438 games / 53 wins / 1,754 kills /
+1,385 deaths / 652 headshots / 303 headshot kills; duo 1,172 / 97 / 1,267; squad
+1,156 / 136 / 1,485. Clash Squad returned rank codes but no match blocks, so that
+card shows ranks only rather than an empty table.
+
+Guarantees: raw provider values only (no ratio, rate, average or tier), provider
+block names preserved, a block whose embedded `accountid` does not match the
+searched UID is dropped, and a stats failure/timeout/rate limit degrades to
+`matchStats: null` without touching the profile. `SIAMBHAU_STATS_ENABLED=false`
+removes the extra provider calls entirely.
 
 ### Rate limits and reliability
 
@@ -85,6 +97,7 @@ stays fully functional and is used whenever the flag is off.
 | `SIAMBHAU_API_KEY` | server only (Vercel secret / local `.env`) | Provider credential. Never commit, never expose. |
 | `SIAMBHAU_PROVIDER_ENABLED` | server | `true` selects Siambhau as the intelligence source. Unset keeps the previous provider. |
 | `PLAYER_INTELLIGENCE_MAINTENANCE` | server | Unset/anything but an explicit false-like value keeps the page **under maintenance**. |
+| `SIAMBHAU_STATS_ENABLED` | server | Default **on**. Set to `false`/`0`/`off` to skip the two statistics calls and serve the profile only. |
 
 To roll back instantly: set `SIAMBHAU_PROVIDER_ENABLED=false` (falls back to the
 previous provider) or unset `PLAYER_INTELLIGENCE_MAINTENANCE` (page returns to

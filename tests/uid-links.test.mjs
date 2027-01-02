@@ -41,7 +41,7 @@ async function browser(t,app,path,opts={}){
    if(uid==='999')return {ok:false,json:async()=>({error:'Player unavailable.'})};
    const profile=structuredClone(fixture);profile.basicInfo.accountId=uid;profile.captainBasicInfo.accountId='1234567';profile.clanBasicInfo.captainId='1234567';profile.clanBasicInfo.clanId='987654';profile.socialInfo.accountId=uid;
    if(opts.transform)opts.transform(profile);
-   return {ok:true,json:async()=>({profile,fetchedAt:'2026-01-01T00:00:00Z',cached:!!opts.cached})};
+   return {ok:true,json:async()=>({profile,fetchedAt:'2026-01-01T00:00:00Z',cached:!!opts.cached,...(opts.extras||{})})};
   }
   return fetch(u);
  };
@@ -180,4 +180,50 @@ test('organizer tournament wizard validates each step, applies previous settings
  form.elements.starts.value='2027-01-01T18:00';form.elements.deadline.value='2027-01-01T17:00';
  const event=new w.Event('submit',{bubbles:true,cancelable:true});form.dispatchEvent(event);assert.equal(event.defaultPrevented,false,'complete form can proceed to server-side validation');
  back.click();assert.equal(steps[1].hidden,false);assert.equal(steps[2].hidden,true);
+});
+
+// Statistics shape observed live from the provider on 2027-01-02.
+const matchStatsFixture = {
+ solostats: {gamesplayed: 120, wins: 18, kills: 305, detailedstats: {deaths: 96, headshots: 132, headshotkills: 77}},
+ duostats: {gamesplayed: 40, wins: 7, kills: 91, detailedstats: {deaths: 33}},
+ quadstats: {gamesplayed: 25, wins: 4, kills: 60, detailedstats: {deaths: 21}},
+ csstats: {gamesplayed: 12, wins: 3, kills: 44, detailedstats: {deaths: 9}}
+};
+
+test('match statistics render inside the competitive section with raw provider values',async t=>{
+ const app=await boot(t);
+ const {w}=await browser(t,app,'/intelligence?uid=001234',{extras:{matchStats:matchStatsFixture}});
+ await waitFor(()=>w.document.querySelector('[data-intelligence-results] .intel-rank-cards'));
+ const results=w.document.querySelector('[data-intelligence-results]');
+ const cards=[...results.querySelectorAll('.intel-rank-card')];
+ assert.equal(cards.length,2,'one card per mode, no duplicates');
+ const [br,cs]=cards;
+ assert.match(br.querySelector('h3').textContent,/Battle Royale/);
+ const titles=[...br.querySelectorAll('.intel-match-title')].map(n=>n.textContent);
+ assert.deepEqual(titles,['Solo','Duo','Squad']);
+ assert.deepEqual([...cs.querySelectorAll('.intel-match-title')].map(n=>n.textContent),['Ranked']);
+ const pairs=node=>[...node.querySelectorAll('.intel-match-list>div')].map(r=>[r.querySelector('dt').textContent,r.querySelector('dd').textContent]);
+ assert.deepEqual(pairs(br.querySelectorAll('.intel-match')[0]),[['Games played','120'],['Wins','18'],['Kills','305'],['Deaths','96'],['Headshots','132'],['Headshot kills','77']]);
+ // Raw values only: no derived ratio or rate is invented.
+ const statsText=[...results.querySelectorAll('.intel-match')].map(n=>n.textContent).join(' ');
+ assert.doesNotMatch(statsText,/%|K\/D|ratio|average/i,'no derived value is shown');
+ const competitive=results.querySelector('.intel-rank-cards').closest('section');
+ assert.match(competitive.querySelector('.intel-section-note').textContent,/match statistics from the provider/i);
+ assert.match(results.querySelector('.intel-result-note').textContent,/Match statistics are returned by the provider/);
+});
+
+test('statistics degrade gracefully when the provider returns none',async t=>{
+ const app=await boot(t);
+ const {w}=await browser(t,app,'/intelligence?uid=001234',{extras:{matchStats:null}});
+ await waitFor(()=>w.document.querySelector('[data-intelligence-results] .intel-rank-cards'));
+ const results=w.document.querySelector('[data-intelligence-results]');
+ assert.equal(results.querySelectorAll('.intel-match').length,0);
+ assert.match(results.querySelector('.intel-result-note').textContent,/were not returned for this player and are not estimated/);
+ // A mode with only statistics still gets a card, and unknown keys stay labelled.
+ const {w:w2}=await browser(t,app,'/intelligence?uid=001234',{extras:{matchStats:{csstats:{gamesplayed:1,wins:0,kills:2,detailedstats:{futurestat:7}}}}});
+ await waitFor(()=>w2.document.querySelector('[data-intelligence-results] .intel-rank-cards'));
+ const csCard=[...w2.document.querySelectorAll('.intel-rank-card')].find(c=>/Clash Squad/.test(c.querySelector('h3').textContent));
+ assert.ok(csCard,'a statistics-only mode still renders');
+ assert.match(csCard.textContent,/Futurestat/);
+ assert.match(csCard.textContent,/7/);
 });
