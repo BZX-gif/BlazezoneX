@@ -1,0 +1,72 @@
+{
+  "_note": "SYNTHETIC test fixture. The STRUCTURE (section names, field names and value types) was observed live on 2027-01-02 from the Vercel production runtime for UID 2808126484 / region IND. All player values here are invented; no real nickname, guild name, guild id, signature or account id is stored. The provider's 'Owner' watermark section is included so tests can prove it is excluded.",
+  "basicInfo": {
+    "accountId": "123456789",
+    "accountType": 1,
+    "nickname": "Synthetic player",
+    "region": "IND",
+    "level": 66,
+    "exp": 2032276,
+    "bannerId": 901000174,
+    "headPic": 902026002,
+    "rank": 301,
+    "rankingPoints": 1000,
+    "badgeId": 1001000103,
+    "seasonId": 54,
+    "liked": 62935,
+    "lastLoginAt": "1796957645",
+    "csRank": 309,
+    "csRankingPoints": 30,
+    "pinId": 910039001,
+    "maxRank": 322,
+    "csMaxRank": 309,
+    "accountPrefers": {"brPregameShowChoices": [1]},
+    "createAt": "1612936719",
+    "title": 904190040,
+    "externalIconInfo": {"status": "ExternalIconStatus_NOT_IN_USE", "showType": "ExternalIconShowType_FRIEND"},
+    "releaseVersion": "OB55",
+    "showCsRank": true,
+    "socialHighLightsWithBasicInfo": {},
+    "primeInfo": {"primeLevel": 2}
+  },
+  "profileInfo": {
+    "avatarId": 101000006,
+    "skinColor": 50,
+    "clothes": [211000834, 211001118, 203000705],
+    "equipedSkills": [16, 5604, 8, 1, 16, 604, 8, 2, 16, 5301, 8, 3, 16, 4505],
+    "isSelected": true,
+    "isSelectedAwaken": true,
+    "isMarkedStar": true
+  },
+  "clanBasicInfo": {
+    "clanId": "123456",
+    "clanName": "Synthetic guild",
+    "captainId": "987654321",
+    "clanLevel": 2,
+    "capacity": 40,
+    "memberNum": 23
+  },
+  "petInfo": {
+    "id": 1300000120,
+    "level": 7,
+    "exp": 6057,
+    "isSelected": true,
+    "skinId": 1310000202,
+    "selectedSkillId": 1315000002,
+    "isMarkedStar": true
+  },
+  "socialInfo": {
+    "accountId": "123456789",
+    "gender": "Gender_FEMALE",
+    "language": "Language_EN",
+    "signature": "",
+    "rankShow": "RankShow_BR"
+  },
+  "diamondCostRes": {"diamondCost": 390},
+  "creditScoreInfo": {
+    "creditScore": 100,
+    "rewardState": "REWARD_STATE_UNCLAIMED",
+    "periodicSummaryEndTime": "1796957646"
+  },
+  "Owner": {"Owner": "provider-watermark", "Telegram": "provider-watermark"}
+}

@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {once} from 'node:events';
+import {createApp} from '../server.mjs';
 import {
- fetchProfile, fetchStats, createService, normalizeProfile, describeShape, probeProfileShape, apiKeyFromEnv, validateUid, validateRegion,
+ fetchProfile, fetchStats, createService, normalizeProfile, describeShape, probeProfileShape, apiKeyFromEnv, validateUid, validateRegion, SIAMBHAU_PROFILE_MAPPING,
  validateStatsOptions, httpStatusFor, EMPTY_MAPPING, SiambhauApiError,
  PROVIDER_UNAVAILABLE, RATE_LIMITED, INVALID_UID, TIMEOUT, MALFORMED_RESPONSE, INVALID_REGION, INVALID_PARAM,
  MISSING_API_KEY, PROVIDER_AUTH_FAILED, PROVIDER_BLOCKED, ENDPOINT_NOT_FOUND, IDENTITY_MISMATCH, REGION_MISMATCH,
@@ -347,4 +349,76 @@ test('integration is additive: the existing provider and the browser stay untouc
  // read from the environment only, never from a literal.
  assert.doesNotMatch(server, /SIAMBHAU_API_KEY\s*[:=]\s*['"`][^'"`]+['"`]/);
  assert.doesNotMatch(server, /process\.env\.SIAMBHAU_API_KEY\s*\|\|/);
+});
+
+// Shape observed live on 2027-01-02 from the Vercel production runtime; values
+// in the fixture are synthetic. This pins the mapping that the app now uses.
+const liveShapeFixture = JSON.parse(readFileSync(new URL('./fixtures/siambhau-profile.sanitized.json', import.meta.url), 'utf8'));
+
+test('the shipped mapping matches the verified live payload and excludes the watermark', async () => {
+ assert.equal(SIAMBHAU_PROFILE_MAPPING.verified, true);
+ assert.equal(SIAMBHAU_PROFILE_MAPPING.identity, 'basicInfo.accountId');
+ assert.equal(SIAMBHAU_PROFILE_MAPPING.region, 'basicInfo.region');
+ assert.deepEqual(SIAMBHAU_PROFILE_MAPPING.sections.map(s => s.from),
+  ['basicInfo', 'profileInfo', 'clanBasicInfo', 'petInfo', 'socialInfo', 'diamondCostRes', 'creditScoreInfo']);
+ const uid = liveShapeFixture.basicInfo.accountId;
+ const result = await fetchProfile(uid, {fetchImpl: async () => json(liveShapeFixture), env: ENV, mapping: SIAMBHAU_PROFILE_MAPPING});
+ // Every field Phase 2 asked to verify is present and unchanged.
+ assert.equal(result.profile.basicInfo.accountId, uid);
+ assert.equal(result.profile.basicInfo.region, 'IND');
+ assert.equal(result.profile.basicInfo.nickname, 'Synthetic player');
+ assert.equal(result.profile.basicInfo.level, 66);
+ assert.equal(result.profile.basicInfo.exp, 2032276);
+ assert.equal(result.profile.basicInfo.liked, 62935);
+ assert.equal(result.profile.basicInfo.rank, 301);
+ assert.equal(result.profile.basicInfo.rankingPoints, 1000);
+ assert.equal(result.profile.basicInfo.csRank, 309);
+ assert.equal(result.profile.basicInfo.csRankingPoints, 30);
+ assert.equal(result.profile.clanBasicInfo.memberNum, 23);
+ assert.equal(result.profile.clanBasicInfo.capacity, 40);
+ assert.equal(result.profile.petInfo.level, 7);
+ assert.equal(result.profile.profileInfo.equipedSkills.length, 14);
+ assert.equal(result.profile.creditScoreInfo.creditScore, 100);
+ assert.equal(result.profile.diamondCostRes.diamondCost, 390);
+ // The provider's own branding section is never forwarded as player data.
+ assert.equal(result.profile.Owner, undefined);
+ // The payload has no avatar/banner URL, so the UI must not claim one.
+ assert.equal(result.profile.mediaInfo, undefined);
+ assert.equal(result.verified, true);
+ // A profile from another account is still refused with the real mapping.
+ const other = {...liveShapeFixture, basicInfo: {...liveShapeFixture.basicInfo, accountId: '999999999'}};
+ await rejectsCode(fetchProfile(uid, {fetchImpl: async () => json(other), env: ENV, mapping: SIAMBHAU_PROFILE_MAPPING}), IDENTITY_MISMATCH);
+});
+
+test('the wired app serves a verified profile end to end without leaking the key', async t => {
+ const uid = liveShapeFixture.basicInfo.accountId;
+ const {server, db} = createApp(':memory:', '', {
+  intelligenceMaintenance: false,
+  siambhauEnabled: true,
+  siambhauMapping: SIAMBHAU_PROFILE_MAPPING,
+  freeFireFetch: async (url, options) => {
+   // The key travels server-side only; the browser request never carries it.
+   assert.equal(url.searchParams.get('key'), FAKE_KEY);
+   assert.equal(options.redirect, 'error');
+   return json(liveShapeFixture);
+  }
+ });
+ server.listen(0, '127.0.0.1');
+ await once(server, 'listening');
+ t.after(() => { server.close(); db.close(); });
+ const base = `http://127.0.0.1:${server.address().port}`;
+ const previous = process.env.SIAMBHAU_API_KEY;
+ process.env.SIAMBHAU_API_KEY = FAKE_KEY;
+ t.after(() => { if (previous === undefined) delete process.env.SIAMBHAU_API_KEY; else process.env.SIAMBHAU_API_KEY = previous; });
+ const response = await fetch(`${base}/api/player-intelligence?uid=${uid}`);
+ assert.equal(response.status, 200);
+ assert.equal(response.headers.get('cache-control'), 'no-store');
+ const text = await response.text();
+ assert.doesNotMatch(text, new RegExp(FAKE_KEY), 'the key must never reach the browser');
+ assert.doesNotMatch(text, /freefireapi\.cv/, 'the provider host must never reach the browser');
+ const body = JSON.parse(text);
+ assert.equal(body.profile.basicInfo.accountId, uid);
+ assert.equal(body.profile.basicInfo.nickname, 'Synthetic player');
+ assert.equal(body.profile.Owner, undefined);
+ assert.equal(body.provider, 'siambhau');
 });
