@@ -227,3 +227,21 @@ test('statistics degrade gracefully when the provider returns none',async t=>{
  assert.match(csCard.textContent,/Futurestat/);
  assert.match(csCard.textContent,/7/);
 });
+
+test('performance charts plot only returned values and stay absent without data',async t=>{
+ const app=await boot(t);
+ const {w}=await browser(t,app,'/intelligence?uid=001234',{extras:{matchStats:matchStatsFixture}});
+ await waitFor(()=>w.document.querySelector('[data-intelligence-results] .intel-chart-grid'));
+ const section=[...w.document.querySelectorAll('.intel-section')].find(el=>el.querySelector('h2')?.textContent==='Performance charts');
+ assert.ok(section,'charts section renders beside the competitive section');
+ const bars=[...section.querySelectorAll('.intel-chart-svg rect.intel-bar')];
+ assert.equal(bars.length,12,'games, wins and kills for four modes');
+ const heights=bars.map(r=>Number(r.getAttribute('height')));
+ assert.ok(heights.every(h=>h>0),'every bar is drawn from a returned value');
+ assert.ok(bars.some(r=>/Solo · Games played: 120/.test(r.querySelector('title').textContent)));
+ assert.match(section.querySelector('.intel-chart-grid').textContent,/Deaths/);
+ assert.doesNotMatch(section.querySelector('.intel-chart-grid').textContent,/%|K\/D|ratio|average/i,'no derived value is plotted');
+ const {w:w2}=await browser(t,app,'/intelligence?uid=001234',{extras:{matchStats:null}});
+ await waitFor(()=>w2.document.querySelector('[data-intelligence-results] .intel-rank-cards'));
+ assert.equal(w2.document.querySelectorAll('.intel-chart-svg rect.intel-bar').length,0,'no statistics means no volume bars');
+});
