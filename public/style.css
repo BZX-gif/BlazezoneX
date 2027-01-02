@@ -1943,3 +1943,24 @@ body.theme-intelligence{background:#09090a;color:#f5f5f5}body.theme-intelligence
 .intel-result-note{color:#8f93a6}
 .intel-footnote{border-top-color:rgba(255,255,255,.07)}
 @media(prefers-reduced-motion:reduce){.intel-kicker::before{animation:none}.intel-data-item,.intel-input-row button{transition:none}}
+
+/* ----- Intelligence: cinematic finish (purely visual) ----- */
+.theme-intelligence .intel-page{--mx:50%;--my:50%}
+/* Scanline sweep across the whole page */
+.theme-intelligence .intel-page::after{animation:intel-scan 9s linear infinite}
+@keyframes intel-scan{0%{background-position:0 0}100%{background-position:0 56px}}
+/* Spotlight that follows the cursor */
+.intel-chart-card,.intel-rank-card,.intel-data-item,.intel-search{--mx:50%;--my:50%}
+.intel-chart-card::after,.intel-rank-card::after,.intel-data-item::after,.intel-search::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;opacity:0;transition:opacity .35s;
+ background:radial-gradient(260px circle at var(--mx) var(--my),rgba(166,120,255,.16),transparent 70%)}
+.intel-chart-card:hover::after,.intel-rank-card:hover::after,.intel-data-item:hover::after,.intel-search:hover::after{opacity:1}
+.intel-data-item{position:relative;overflow:hidden}
+.intel-data-item>*{position:relative;z-index:1}
+/* Scan beam while a lookup runs */
+.intel-results.is-scanning{position:relative}
+.intel-results.is-scanning::before{content:"";position:fixed;left:0;right:0;top:0;height:2px;z-index:50;background:linear-gradient(90deg,transparent,#35d7ff,#a678ff,transparent);box-shadow:0 0 24px #35d7ff;animation:intel-beam 1.6s ease-in-out infinite;pointer-events:none}
+@keyframes intel-beam{0%{transform:translateY(0);opacity:0}10%{opacity:1}90%{opacity:1}100%{transform:translateY(100vh);opacity:0}}
+/* Neon pulse on the primary button while busy */
+.intel-input-row button:disabled{animation:intel-neon 1.2s ease-in-out infinite;opacity:1;cursor:wait}
+@keyframes intel-neon{50%{box-shadow:0 0 34px rgba(53,215,255,.55)}}
+@media(prefers-reduced-motion:reduce){.theme-intelligence .intel-page::after,.intel-results.is-scanning::before,.intel-input-row button:disabled{animation:none}}

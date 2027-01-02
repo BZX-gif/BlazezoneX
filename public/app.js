@@ -1674,8 +1674,10 @@
     form.setAttribute('data-busy', ''); button.disabled = true;
     status.className = 'intel-status is-loading'; status.textContent = 'Contacting the player service…';
     results.replaceChildren();
+    results.classList.add('is-scanning');
     function friendlyError(message) { var err = new Error(message); err.intelFriendly = true; return err; }
     function cleanup() {
+      results.classList.remove('is-scanning');
       if (sequence === intelligenceSequence && intelligenceAbort === controller) intelligenceAbort = null;
       form.removeAttribute('data-busy'); button.disabled = false;
     }
@@ -1695,6 +1697,18 @@
       })
       .then(cleanup, cleanup);
   });
+
+  // Cursor spotlight for intelligence cards: purely visual, sets CSS variables only.
+  var intelReduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!intelReduceMotion) {
+    document.addEventListener('pointermove', function (e) {
+      var card = e.target && e.target.closest ? e.target.closest('.intel-chart-card, .intel-rank-card, .intel-data-item, .intel-search') : null;
+      if (!card) return;
+      var r = card.getBoundingClientRect();
+      card.style.setProperty('--mx', (e.clientX - r.left) + 'px');
+      card.style.setProperty('--my', (e.clientY - r.top) + 'px');
+    }, {passive: true});
+  }
 
   // Run only after the destination is installed, never when its HTML is prefetched.
   function initializeIntelligence(container) {
