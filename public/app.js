@@ -1445,6 +1445,164 @@
     });
     section.appendChild(cards); parent.appendChild(section);
   }
+  /* ----- Intelligence charts: plain SVG/CSS, raw returned values only ----- */
+  // No chart library or paid service is used. Every plotted number is a value the
+  // provider returned; bar lengths are only a display scale, never a ratio or rate.
+  var INTEL_SVG_NS = 'http://www.w3.org/2000/svg';
+  var INTEL_CHART_MODES = ['solostats', 'duostats', 'quadstats', 'csstats'];
+  function intelSvg(tag, attrs) {
+    var el = document.createElementNS(INTEL_SVG_NS, tag);
+    Object.keys(attrs || {}).forEach(function (key) { el.setAttribute(key, String(attrs[key])); });
+    return el;
+  }
+  function intelIsNumber(value) { return typeof value === 'number' && isFinite(value); }
+  // Smallest 1/2/2.5/5/10 x 10^n step that keeps the axis to about four gridlines.
+  function intelNiceStep(max) {
+    var raw = max / 4, pow = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10));
+    var steps = [1, 2, 2.5, 5, 10];
+    for (var i = 0; i < steps.length; i++) if (steps[i] * pow >= raw) return steps[i] * pow;
+    return 10 * pow;
+  }
+  function intelChartRows(matchStats) {
+    var rows = [];
+    if (!matchStats || typeof matchStats !== 'object' || Array.isArray(matchStats)) return rows;
+    INTEL_CHART_MODES.forEach(function (key) {
+      var block = matchStats[key], meta = INTEL_STATS_MODES[key];
+      if (!meta || !block || typeof block !== 'object' || Array.isArray(block)) return;
+      var row = {label: meta.label, values: {}, detail: {}};
+      INTEL_STAT_ORDER.forEach(function (stat) { if (intelIsNumber(block[stat])) row.values[stat] = block[stat]; });
+      var detail = block.detailedstats;
+      if (detail && typeof detail === 'object' && !Array.isArray(detail)) {
+        Object.keys(detail).forEach(function (stat) { if (intelIsNumber(detail[stat])) row.detail[stat] = detail[stat]; });
+      }
+      if (Object.keys(row.values).length || Object.keys(row.detail).length) rows.push(row);
+    });
+    return rows;
+  }
+  function intelVolumeChart(rows) {
+    var series = [['gamesplayed', 'Games played', '#e9e6ff'], ['wins', 'Wins', '#a678ff'], ['kills', 'Kills', '#35d7ff']];
+    var max = 0;
+    rows.forEach(function (row) { series.forEach(function (s) { if (intelIsNumber(row.values[s[0]])) max = Math.max(max, row.values[s[0]]); }); });
+    if (!max) return null;
+    var W = 640, H = 300, L = 56, R = 12, T = 18, B = 44;
+    var plotW = W - L - R, plotH = H - T - B;
+    var step = intelNiceStep(max), top = Math.ceil(max / step) * step;
+    var y = function (v) { return T + plotH - (v / top) * plotH; };
+    var svg = intelSvg('svg', {viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'class': 'intel-chart-svg',
+      'aria-label': 'Column chart of games played, wins and kills by mode. Values as returned by the provider.'});
+    for (var v = 0; v <= top + step / 2; v += step) {
+      var gy = y(v);
+      svg.appendChild(intelSvg('line', {x1: L, x2: W - R, y1: gy, y2: gy, 'class': v === 0 ? 'intel-axis' : 'intel-grid'}));
+      var tick = intelSvg('text', {x: L - 10, y: gy + 4, 'text-anchor': 'end'});
+      tick.textContent = (Math.round(v * 100) / 100).toLocaleString();
+      svg.appendChild(tick);
+    }
+    var groupW = plotW / rows.length, barW = Math.min(36, (groupW * 0.8) / series.length), gap = 6;
+    var groupInner = series.length * barW + (series.length - 1) * gap;
+    var delay = 0;
+    rows.forEach(function (row, r) {
+      var gx = L + r * groupW + (groupW - groupInner) / 2;
+      series.forEach(function (s, i) {
+        var value = row.values[s[0]];
+        if (!intelIsNumber(value)) return;
+        var x = gx + i * (barW + gap), h = (value / top) * plotH;
+        var rect = intelSvg('rect', {x: x, y: y(value), width: barW, height: Math.max(h, 1), fill: s[2], 'class': 'intel-bar', style: '--d:' + (delay * 70) + 'ms'});
+        var title = intelSvg('title', {});
+        title.textContent = row.label + ' · ' + s[1] + ': ' + value.toLocaleString();
+        rect.appendChild(title);
+        svg.appendChild(rect);
+        var label = intelSvg('text', {x: x + barW / 2, y: y(value) - 6, 'text-anchor': 'middle', 'class': 'intel-bar-value-svg'});
+        label.textContent = value.toLocaleString();
+        svg.appendChild(label);
+        delay++;
+      });
+      var name = intelSvg('text', {x: L + r * groupW + groupW / 2, y: H - 16, 'text-anchor': 'middle', 'class': 'intel-axis-label'});
+      name.textContent = row.label;
+      svg.appendChild(name);
+    });
+    var wrap = intelNode('div', 'intel-chart-scroll');
+    wrap.appendChild(svg);
+    var legend = intelNode('div', 'intel-legend');
+    series.forEach(function (s) {
+      var item = intelNode('span');
+      var swatch = intelNode('i'); swatch.style.background = s[2];
+      item.appendChild(swatch); item.appendChild(document.createTextNode(s[1]));
+      legend.appendChild(item);
+    });
+    var frag = document.createDocumentFragment();
+    frag.appendChild(wrap); frag.appendChild(legend);
+    return frag;
+  }
+  function intelBarRow(name, value, max, delayMs, cls) {
+    var line = intelNode('div', 'intel-bar-row');
+    line.appendChild(intelNode('span', 'intel-bar-name', name));
+    var track = intelNode('span', 'intel-bar-track');
+    var fill = intelNode('span', 'intel-bar-fill' + (cls ? ' ' + cls : ''));
+    fill.style.width = (max ? (value / max) * 100 : 0).toFixed(2) + '%';
+    fill.style.setProperty('--d', delayMs + 'ms');
+    track.appendChild(fill); line.appendChild(track);
+    line.appendChild(intelNode('span', 'intel-bar-value', value.toLocaleString()));
+    return line;
+  }
+  function intelDetailChart(rows) {
+    var keys = [];
+    rows.forEach(function (row) { Object.keys(row.detail).forEach(function (k) { if (keys.indexOf(k) < 0) keys.push(k); }); });
+    keys = keys.slice(0, 8);
+    if (!keys.length) return null;
+    var max = 0;
+    rows.forEach(function (row) { keys.forEach(function (k) { if (intelIsNumber(row.detail[k])) max = Math.max(max, row.detail[k]); }); });
+    if (!max) return null;
+    var wrap = intelNode('div', 'intel-bars'), delay = 0;
+    keys.forEach(function (k) {
+      var group = intelNode('div', 'intel-bar-group');
+      group.appendChild(intelNode('p', 'intel-bar-label', intelStatLabel(k)));
+      rows.forEach(function (row) {
+        if (!intelIsNumber(row.detail[k])) return;
+        group.appendChild(intelBarRow(row.label, row.detail[k], max, delay * 60));
+        delay++;
+      });
+      if (group.querySelector('.intel-bar-row')) wrap.appendChild(group);
+    });
+    return wrap;
+  }
+  function intelRankPointsChart(basic) {
+    var items = [['Battle Royale', basic.rankingPoints], ['Clash Squad', basic.csRankingPoints]].filter(function (item) { return intelIsNumber(item[1]); });
+    if (!items.length) return null;
+    var max = 0;
+    items.forEach(function (item) { max = Math.max(max, item[1]); });
+    var wrap = intelNode('div', 'intel-bars');
+    items.forEach(function (item, i) { wrap.appendChild(intelBarRow(item[0], item[1], max, i * 90, 'is-points')); });
+    return wrap;
+  }
+  function intelChartCard(wide, index, title, note, body) {
+    var card = intelNode('article', 'intel-chart-card' + (wide ? ' is-wide' : ''));
+    card.appendChild(intelNode('p', 'intel-index', index));
+    card.appendChild(intelNode('h3', '', title));
+    card.appendChild(intelNode('p', 'intel-chart-note', note));
+    card.appendChild(body);
+    return card;
+  }
+  function intelCharts(parent, basic, matchStats) {
+    var rows = intelChartRows(matchStats);
+    var volume = rows.length ? intelVolumeChart(rows) : null;
+    var detail = rows.length ? intelDetailChart(rows) : null;
+    var points = intelRankPointsChart(basic || {});
+    if (!volume && !detail && !points) return;
+    var section = intelNode('section', 'intel-section');
+    var heading = intelNode('div', 'intel-section-head');
+    var title = intelNode('div');
+    title.appendChild(intelNode('p', 'intel-index', '03b / CHARTS'));
+    title.appendChild(intelNode('h2', '', 'Performance charts'));
+    heading.appendChild(title);
+    heading.appendChild(intelNode('p', 'intel-section-note', 'Plotted from the values returned by the provider · counts only, no ratios calculated'));
+    section.appendChild(heading);
+    var grid = intelNode('div', 'intel-chart-grid');
+    if (volume) grid.appendChild(intelChartCard(true, 'MATCH VOLUME', 'Games, wins and kills', 'Each group is one mode. Bar height follows the returned count.', volume));
+    if (detail) grid.appendChild(intelChartCard(false, 'DETAIL', 'Detailed breakdown', 'Bars share one scale within each stat so modes can be compared.', detail));
+    if (points) grid.appendChild(intelChartCard(false, 'RANKING', 'Ranking points', 'Points as returned for each mode. Rank names are not inferred.', points));
+    section.appendChild(grid);
+    parent.appendChild(section);
+  }
   function renderIntelligence(parent, payload) {
     var data = payload.profile, basic = data.basicInfo;
     var profile = intelNode('section', 'intel-profile');
@@ -1475,6 +1633,7 @@
     var overview = intelSelect(basic, [['level','Level'],['liked','Likes'],['exp','Experience'],['seasonId','Season ID']]);
     intelSection(parent, '02 / OVERVIEW', 'Player overview', 'Account values returned by the source', overview);
     intelCompetitive(parent, basic, payload.matchStats);
+    intelCharts(parent, basic, payload.matchStats);
     var account = {};
     var featured = ['nickname','accountId','region','level','liked','exp','seasonId','rank','maxRank','rankingPoints','csRank','csMaxRank','csRankingPoints'];
     Object.keys(basic).forEach(function (key) { if (featured.indexOf(key) < 0) account[key] = basic[key]; });
