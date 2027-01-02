@@ -366,26 +366,26 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
     res.writeHead(200,{'Content-Type':a.mime,'Content-Length':blob.length,'Cache-Control':cache,'ETag':a.etag,'Vary':'Accept-Encoding',...(enc?{'Content-Encoding':enc}:{})});
     return res.end(req.method==='HEAD'?undefined:blob);
    }
+   /* ── TEMPORARY verification route · remove before final merge ─────────────
+      Returns the provider payload STRUCTURE only (key names and JSON types, no
+      values, no credentials) so the field mapping can be written from a real
+      server-side response. Invisible (404) unless SIAMBHAU_DIAG_TOKEN is set and
+      matches, so ordinary visitors can never reach it. ──────────────────────── */
+   if(path==='/api/siambhau-shape'){
+    const diagJson=(status,body)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(body));};
+    const expected=process.env.SIAMBHAU_DIAG_TOKEN||'', provided=url.searchParams.get('token')||'';
+    if(!expected||provided!==expected)return diagJson(404,{error:'Not found.'});
+    if(req.method!=='GET')return diagJson(405,{error:'Method not allowed.'});
+    try{
+     const probe=await probeProfileShape(url.searchParams.get('uid')||'',{fetchImpl:freeFireFetch,timeoutMs:9000});
+     return diagJson(200,{ok:true,topLevel:Object.keys(probe.raw||{}),shape:probe.shape});
+    }catch(e){
+     return diagJson(200,{ok:false,code:e instanceof SiambhauApiError?e.code:'UNKNOWN',message:e instanceof SiambhauApiError?e.message:'Unexpected failure.'});
+    }
+   }
    if(path==='/api/player-intelligence'||path==='/api/player-intelligence-image'){
     const sendJson=(status,body,extra)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...(extra||{})});res.end(JSON.stringify(body));};
     const retryAfter={'Retry-After':'60'}; // Matches the 60s instance-local throttle window.
-    /* ── TEMPORARY verification route · remove before merge ──────────────────
-       Returns the provider payload STRUCTURE only (key names and JSON types, no
-       values, no credentials) so the field mapping can be written from a real
-       server-side response. It is invisible (404) unless SIAMBHAU_DIAG_TOKEN is
-       set and matches, and it never runs for ordinary visitors. ─────────────── */
-    if(path==='/api/siambhau-shape'){
-     const expected=process.env.SIAMBHAU_DIAG_TOKEN||'', provided=url.searchParams.get('token')||'';
-     if(!expected||provided!==expected)return sendJson(404,{error:'Not found.'});
-     if(req.method!=='GET')return sendJson(405,{error:'Method not allowed.'});
-     try{
-      const probe=await probeProfileShape(url.searchParams.get('uid')||'',{fetchImpl:freeFireFetch,timeoutMs:9000});
-      const raw=probe.raw||{};
-      return sendJson(200,{ok:true,topLevel:Object.keys(raw),shape:probe.shape});
-     }catch(e){
-      return sendJson(200,{ok:false,code:e instanceof SiambhauApiError?e.code:'UNKNOWN',message:e instanceof SiambhauApiError?e.message:'Unexpected failure.'});
-     }
-    }
     if(INTELLIGENCE_MAINTENANCE)return sendJson(503,{error:'Player Intelligence is under maintenance. Please check back soon.'});
     if(req.method!=='GET')return sendJson(405,{error:'Method not allowed.'});
     // Socket address is deliberately used instead of client-controlled forwarding headers.
