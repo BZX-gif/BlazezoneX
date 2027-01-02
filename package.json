@@ -9,7 +9,8 @@
     "lint": "node --check server.mjs && for f in lib/*.mjs public/app.js scripts/*.mjs tests/*.mjs; do node --check \"$f\" || exit 1; done",
     "build": "node --check server.mjs && for f in lib/*.mjs public/app.js scripts/*.mjs; do node --check \"$f\" || exit 1; done",
     "bench": "node --no-warnings scripts/benchmark.mjs",
-    "smoke:intelligence": "node scripts/intelligence-smoke.mjs"
+    "smoke:intelligence": "node scripts/intelligence-smoke.mjs",
+    "smoke:siambhau": "node scripts/siambhau-smoke.mjs"
   },
   "engines": {
     "node": "22.x"

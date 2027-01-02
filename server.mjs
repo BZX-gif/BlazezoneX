@@ -1,5 +1,8 @@
 import {deploymentPool,makeDatabase} from './database.mjs';
 import {createFreeFireService,createFreeFireImageService,FreeFireApiError} from './lib/freefire-api.mjs';
+// Inactive-by-default second provider. Server-side only: the API key is read from
+// process.env.SIAMBHAU_API_KEY inside the adapter and never reaches a browser.
+import {createSiambhauService,SiambhauApiError,SIAMBHAU_PROFILE_MAPPING} from './lib/siambhau-api.mjs';
 import {createServer} from 'node:http';
 import {DatabaseSync} from 'node:sqlite';
 import {randomUUID,randomBytes,scrypt,timingSafeEqual,createHash} from 'node:crypto';
@@ -227,7 +230,14 @@ export function parseMaintenanceFlag(value) {
  if (typeof value === 'boolean') return value;
  return !['0', 'false', 'no', 'off'].includes(String(value).trim().toLowerCase());
 }
-export function createApp(file=':memory:', origin='', {readOnly=false,pool,adminEmail=process.env.ADMIN_EMAIL||'',anonTtl=5000,freeFireFetch=fetch,requestTimeoutMs=Number(process.env.REQUEST_TIMEOUT_MS)||15000,intelligenceMaintenance=false}={}){
+/** Provider opt-in flag. Only an explicit true-like value enables it; unset,
+ *  empty or unrecognized values keep the existing provider in charge. */
+export function parseEnableFlag(value){
+ if(value===true)return true;
+ if(typeof value!=='boolean'&&typeof value!=='string')return false;
+ return ['1','true','yes','on'].includes(String(value).trim().toLowerCase());
+}
+export function createApp(file=':memory:', origin='', {readOnly=false,pool,adminEmail=process.env.ADMIN_EMAIL||'',anonTtl=5000,freeFireFetch=fetch,requestTimeoutMs=Number(process.env.REQUEST_TIMEOUT_MS)||15000,intelligenceMaintenance=false,siambhauEnabled=false,siambhauMapping=SIAMBHAU_PROFILE_MAPPING}={}){
  const requestTimeout=Number.isFinite(Number(requestTimeoutMs))&&Number(requestTimeoutMs)>0?Number(requestTimeoutMs):15000;
  // Use a trusted public origin for cached share previews and calendar links, never the request Host.
  const baseUrl=origin?new URL(origin).origin:'https://blazezonex.vercel.app';
@@ -297,7 +307,13 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
  const tiles=(rows,msg,opts={})=>`<h2 class="sr-only">Tournament listings</h2>`+(rows.length?`<div class="grid">${rows.map((t,i)=>card(t,i,opts)).join('')}</div>`:empty('No tournaments yet',msg,'trophy'));
  const report=target=>`<details class="report"><summary>${ic('flag')}<span>Report an issue</span></summary>${form('/report',`<input type="hidden" name="target" value="${esc(target)}">${area('reason','Reason',500)}`,'Submit report')}</details>`;
  const rates=new Map();
- const lookupPlayer=createFreeFireService({fetchImpl:freeFireFetch});
+ // Provider selection is explicit and additive: with the flag off (the default)
+ // this is byte-for-byte the previous behavior. With it on, the isolated Siambhau
+ // adapter becomes the source; the nftoken provider code is left in place.
+ const SIAMBHAU_ENABLED=Boolean(siambhauEnabled);
+ const lookupFreeFire=createFreeFireService({fetchImpl:freeFireFetch});
+ const lookupSiambhau=createSiambhauService({fetchImpl:freeFireFetch,mapping:siambhauMapping});
+ const lookupPlayer=SIAMBHAU_ENABLED?(uid=>lookupSiambhau(uid)):(uid=>lookupFreeFire(uid));
  const lookupPlayerImage=createFreeFireImageService({fetchImpl:freeFireFetch});
  const intelligenceRates=new Map();
  const hostPollRates=new Map(); // Meera's poll throttle, per player/IP (mirrors intelligenceRates).
@@ -378,8 +394,8 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
      const result=await lookupPlayer(values[0]);return sendJson(200,result);
     }catch(e){
      // PLAYER_NOT_FOUND is reserved: no verified provider contract exists, so it is never emitted.
-     const status=({INVALID_UID:400,INVALID_MEDIA:404,UPSTREAM_REJECTED:400,RATE_LIMITED:429,TIMEOUT:504,REGION_MISMATCH:422,IDENTITY_MISMATCH:502,MALFORMED_RESPONSE:502,PROVIDER_UNAVAILABLE:503,UPSTREAM_UNAVAILABLE:503,PLAYER_NOT_FOUND:404})[e.code]||503;
-     return sendJson(status,{error:e instanceof FreeFireApiError?e.message:'Player lookup is temporarily unavailable.'},status===429?retryAfter:undefined);
+     const status=({INVALID_UID:400,INVALID_MEDIA:404,UPSTREAM_REJECTED:400,RATE_LIMITED:429,TIMEOUT:504,REGION_MISMATCH:422,IDENTITY_MISMATCH:502,MALFORMED_RESPONSE:502,PROVIDER_UNAVAILABLE:503,UPSTREAM_UNAVAILABLE:503,PLAYER_NOT_FOUND:404,INVALID_REGION:400,INVALID_PARAM:400,SCHEMA_UNVERIFIED:503,MISSING_API_KEY:503,PROVIDER_AUTH_FAILED:503,PROVIDER_BLOCKED:503,ENDPOINT_NOT_FOUND:503})[e.code]||503;
+     return sendJson(status,{error:e instanceof FreeFireApiError||e instanceof SiambhauApiError?e.message:'Player lookup is temporarily unavailable.'},status===429?retryAfter:undefined);
     }
    }
    if(req.method==='GET'&&!req.headers.cookie){
@@ -1276,7 +1292,7 @@ function configuredApp(){
  const origin=process.env.APP_ORIGIN||'';
  const pool=process.env.DATABASE_URL?deploymentPool(process.env.DATABASE_URL,process.env.DATABASE_CA_CERT):undefined;
  if(pool&&onVercel&&(!origin.startsWith('https://')||new URL(origin).origin!==origin))throw new Error('Set APP_ORIGIN to the exact deployment HTTPS origin.');
- return createApp(onVercel?':memory:':(process.env.DB_PATH||'blazezonex.sqlite'),origin,{pool,readOnly:onVercel&&!pool,adminEmail:process.env.ADMIN_EMAIL||'',intelligenceMaintenance:parseMaintenanceFlag(process.env.PLAYER_INTELLIGENCE_MAINTENANCE)});
+ return createApp(onVercel?':memory:':(process.env.DB_PATH||'blazezonex.sqlite'),origin,{pool,readOnly:onVercel&&!pool,adminEmail:process.env.ADMIN_EMAIL||'',intelligenceMaintenance:parseMaintenanceFlag(process.env.PLAYER_INTELLIGENCE_MAINTENANCE),siambhauEnabled:parseEnableFlag(process.env.SIAMBHAU_PROVIDER_ENABLED)});
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){const {server}=configuredApp();server.listen(Number(process.env.PORT||3000),'0.0.0.0',()=>console.log('BlazeZoneX ready'));}
 
