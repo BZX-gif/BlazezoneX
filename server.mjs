@@ -2,7 +2,7 @@ import {deploymentPool,makeDatabase} from './database.mjs';
 import {createFreeFireService,createFreeFireImageService,FreeFireApiError} from './lib/freefire-api.mjs';
 // Inactive-by-default second provider. Server-side only: the API key is read from
 // process.env.SIAMBHAU_API_KEY inside the adapter and never reaches a browser.
-import {createSiambhauService,probeProfileShape,SiambhauApiError,SIAMBHAU_PROFILE_MAPPING} from './lib/siambhau-api.mjs';
+import {createSiambhauService,probeProfileShape,fetchStats,SiambhauApiError,SIAMBHAU_PROFILE_MAPPING} from './lib/siambhau-api.mjs';
 import {createServer} from 'node:http';
 import {DatabaseSync} from 'node:sqlite';
 import {randomUUID,randomBytes,scrypt,timingSafeEqual,createHash} from 'node:crypto';
@@ -377,8 +377,24 @@ export function createApp(file=':memory:', origin='', {readOnly=false,pool,admin
     if(!expected||provided!==expected)return diagJson(404,{error:'Not found.'});
     if(req.method!=='GET')return diagJson(405,{error:'Method not allowed.'});
     try{
-     const probe=await probeProfileShape(url.searchParams.get('uid')||'',{fetchImpl:freeFireFetch,timeoutMs:9000});
-     return diagJson(200,{ok:true,topLevel:Object.keys(probe.raw||{}),shape:probe.shape});
+     const uid=url.searchParams.get('uid')||'';
+     const probe=await probeProfileShape(uid,{fetchImpl:freeFireFetch,timeoutMs:9000});
+     const raw=probe.raw||{}, b=raw.basicInfo||{};
+     // Field-level verification for the investigation report: identity, region and
+     // the specific values Phase 2 asks about. Structure (shape) is included too.
+     const verify={identityMatch:String(b.accountId)===uid,region:b.region,level:b.level,exp:b.exp,liked:b.liked,
+      brRank:b.rank,brPoints:b.rankingPoints,csRank:b.csRank,csPoints:b.csRankingPoints,
+      clan:raw.clanBasicInfo?{name:raw.clanBasicInfo.clanName,level:raw.clanBasicInfo.clanLevel,members:raw.clanBasicInfo.memberNum,capacity:raw.clanBasicInfo.capacity}:null,
+      pet:raw.petInfo?{level:raw.petInfo.level,exp:raw.petInfo.exp,skill:raw.petInfo.selectedSkillId}:null,
+      equippedSkills:Array.isArray(raw.profileInfo?.equipedSkills)?raw.profileInfo.equipedSkills.length:0,
+      creditScore:raw.creditScoreInfo?.creditScore??null,
+      hasAvatarUrl:Boolean(raw.mediaInfo?.avatarUrl),sectionsPresent:Object.keys(raw)};
+     const stats={};
+     for(const [label,options] of [['default',{}],['br',{gamemode:'br',matchmode:'RANKED'}],['cs',{gamemode:'cs',matchmode:'RANKED'}]]){
+      try{stats[label]={ok:true,shape:(await fetchStats(uid,{...options,fetchImpl:freeFireFetch,timeoutMs:9000})).shape};}
+      catch(e){stats[label]={ok:false,code:e instanceof SiambhauApiError?e.code:'UNKNOWN'};}
+     }
+     return diagJson(200,{ok:true,topLevel:Object.keys(raw),verify,shape:probe.shape,stats});
     }catch(e){
      return diagJson(200,{ok:false,code:e instanceof SiambhauApiError?e.code:'UNKNOWN',message:e instanceof SiambhauApiError?e.message:'Unexpected failure.'});
     }
